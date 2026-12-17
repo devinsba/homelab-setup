@@ -1,0 +1,13 @@
+---
+# Example per-node settings for one agent. Every key is optional; delete
+# this file if you don't need any of it. Values here override
+# group_vars/k3s_agent.yml for this host only.
+
+# IP the node advertises to the cluster. Set it when the node has more
+# than one network interface; otherwise k3s picks the default-route one.
+# k3s_node_ip: CHANGE_ME
+
+# Replace the group's labels for this node.
+# k3s_node_labels:
+#   - node-role.homelab/worker=true
+#   - homelab/storage=ssd

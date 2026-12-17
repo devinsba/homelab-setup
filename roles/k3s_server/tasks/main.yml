@@ -1,0 +1,132 @@
+---
+- name: Gather facts from the first server for kube-vip settings
+  ansible.builtin.setup:
+    gather_subset: [network]
+  delegate_to: "{{ k3s_server_primary }}"
+  delegate_facts: true
+  when:
+    - kube_vip_enabled | bool
+    - kube_vip_interface | length == 0
+    - hostvars[k3s_server_primary]['ansible_facts']['default_ipv4'] is not defined
+
+- name: Pick the interface kube-vip announces the VIP on
+  ansible.builtin.set_fact:
+    k3s_server_vip_interface: >-
+      {{ kube_vip_interface if kube_vip_interface | length > 0
+         else hostvars[k3s_server_primary]['ansible_facts']['default_ipv4']['interface'] }}
+  when: kube_vip_enabled | bool
+
+- name: Check whether k3s is already installed
+  ansible.builtin.command: /usr/local/bin/k3s --version
+  register: k3s_server_installed
+  changed_when: false
+  failed_when: false
+
+- name: Work out whether to install or upgrade k3s
+  ansible.builtin.set_fact:
+    k3s_server_needs_install: >-
+      {{ k3s_server_installed.rc != 0
+         or (k3s_server_installed.stdout.split() | default(['', '', ''], true))[2] | default('') != k3s_version }}
+
+- name: Create the k3s config directory
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the k3s server config
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: /etc/rancher/k3s/config.yaml
+    owner: root
+    group: root
+    mode: "0600"
+  register: k3s_server_config_file
+
+- name: Deploy the kube-vip manifest
+  when: kube_vip_enabled | bool
+  block:
+    - name: Create the k3s auto-deploy manifests directory
+      ansible.builtin.file:
+        path: /var/lib/rancher/k3s/server/manifests
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Write the kube-vip manifest
+      ansible.builtin.template:
+        src: kube-vip.yaml.j2
+        dest: /var/lib/rancher/k3s/server/manifests/kube-vip.yaml
+        owner: root
+        group: root
+        mode: "0600"
+
+- name: Download the k3s install script
+  ansible.builtin.get_url:
+    url: "{{ k3s_install_script_url }}"
+    dest: /usr/local/bin/k3s-install.sh
+    owner: root
+    group: root
+    mode: "0755"
+  when: k3s_server_needs_install | bool
+
+- name: Install k3s server {{ k3s_version }}
+  ansible.builtin.command: /usr/local/bin/k3s-install.sh
+  environment:
+    INSTALL_K3S_VERSION: "{{ k3s_version }}"
+    INSTALL_K3S_EXEC: server
+  when: k3s_server_needs_install | bool
+  changed_when: true
+
+- name: Restart k3s to pick up config changes
+  ansible.builtin.systemd_service:
+    name: k3s
+    state: restarted
+  when:
+    - k3s_server_config_file is changed
+    - not (k3s_server_needs_install | bool)
+
+- name: Make sure k3s is enabled and running
+  ansible.builtin.systemd_service:
+    name: k3s
+    state: started
+    enabled: true
+
+- name: Wait for this server to report Ready
+  ansible.builtin.command: >-
+    /usr/local/bin/k3s kubectl get node {{ ansible_facts['nodename'] | lower }}
+    -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}'
+  register: k3s_server_node_ready
+  until: k3s_server_node_ready.stdout == "True"
+  retries: "{{ k3s_ready_retries }}"
+  delay: "{{ k3s_ready_delay }}"
+  changed_when: false
+
+- name: Wait for the API virtual IP to answer
+  ansible.builtin.wait_for:
+    host: "{{ k3s_api_endpoint }}"
+    port: "{{ k3s_api_port }}"
+    timeout: 300
+  when: k3s_server_is_primary | bool
+
+- name: Fetch the admin kubeconfig
+  when: k3s_server_is_primary | bool
+  block:
+    - name: Read the kubeconfig from the first server
+      ansible.builtin.slurp:
+        src: /etc/rancher/k3s/k3s.yaml
+      register: k3s_server_kubeconfig
+
+    - name: Save the kubeconfig locally, pointed at the API endpoint
+      ansible.builtin.copy:
+        content: >-
+          {{ k3s_server_kubeconfig.content | b64decode
+             | replace('https://127.0.0.1:' ~ k3s_api_port, k3s_server_url)
+             | regex_replace('(?m)^(\s*-?\s*(name|cluster|user|current-context):\s*)default\s*$', '\g<1>' ~ k3s_cluster_name) }}
+        dest: "{{ k3s_kubeconfig_dest }}"
+        mode: "0600"
+      delegate_to: localhost
+      become: false

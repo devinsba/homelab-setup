@@ -1,0 +1,10 @@
+---
+# Settings for every agent (worker / non-master) node.
+# Per-node settings go in host_vars/<hostname>.yml.
+
+# Labels added to agent nodes when they register, as key=value strings.
+k3s_node_labels:
+  - node-role.homelab/worker=true
+
+# Taints added to agent nodes when they register, e.g. "gpu=true:NoSchedule".
+k3s_node_taints: []

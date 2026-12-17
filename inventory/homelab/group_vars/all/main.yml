@@ -1,0 +1,53 @@
+---
+# Cluster-wide settings. See README for what each one does.
+
+# --- Must fill in -----------------------------------------------------------
+
+# Virtual IP for the Kubernetes API. kube-vip announces it from whichever
+# server is the current leader, so the API stays reachable if a server dies.
+# Pick an unused address on the same subnet as the servers, outside your
+# DHCP range.
+k3s_api_vip: CHANGE_ME
+
+# Shared cluster secret. Kept in vault.yml (encrypted), see vault.yml.example.
+k3s_token: "{{ vault_k3s_token }}"
+
+# --- Defaults you may want to change ----------------------------------------
+
+# k3s release to install. Changing this and re-running site.yml upgrades
+# the cluster one server at a time.
+k3s_version: v1.36.7+k3s1
+
+# Name used for the context in the fetched kubeconfig.
+k3s_cluster_name: homelab
+
+# kube-vip provides the API virtual IP (ARP / layer 2 mode).
+# Set to false if you run your own load balancer in front of the servers,
+# and point k3s_api_endpoint at it.
+kube_vip_enabled: true
+kube_vip_version: v1.2.3
+# Network interface kube-vip announces the VIP on. Empty means "use the
+# default-route interface of the first server". Every server must have
+# an interface with this name.
+kube_vip_interface: ""
+
+# Address servers and agents use to join, and that kubeconfig points at.
+k3s_api_endpoint: "{{ k3s_api_vip }}"
+k3s_api_port: 6443
+
+# Built-in k3s components to turn off, e.g. [traefik, servicelb].
+# Empty keeps the k3s defaults (Traefik ingress, ServiceLB, local-path
+# storage, metrics-server).
+k3s_disable: []
+
+# When true, servers get the CriticalAddonsOnly taint so regular workloads
+# only run on agents. Leave false if you have few or no agents.
+k3s_server_taint: false
+
+# Extra keys merged into /etc/rancher/k3s/config.yaml.
+# Any k3s CLI flag works here without the leading "--".
+k3s_server_extra_config: {}
+k3s_agent_extra_config: {}
+
+# Where the admin kubeconfig is written on the machine running Ansible.
+k3s_kubeconfig_dest: "{{ playbook_dir }}/../kubeconfig"

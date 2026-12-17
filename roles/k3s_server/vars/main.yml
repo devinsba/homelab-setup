@@ -1,0 +1,17 @@
+---
+k3s_server_primary: "{{ groups['k3s_server'][0] }}"
+k3s_server_is_primary: "{{ inventory_hostname == k3s_server_primary }}"
+k3s_server_url: "https://{{ k3s_api_endpoint }}:{{ k3s_api_port }}"
+
+k3s_server_config_base:
+  token: "{{ k3s_token }}"
+  tls-san: "{{ [k3s_api_vip, k3s_api_endpoint] | unique }}"
+  node-label: "{{ k3s_node_labels }}"
+  node-taint: "{{ k3s_node_taints + (['CriticalAddonsOnly=true:NoExecute'] if k3s_server_taint | bool else []) }}"
+  disable: "{{ k3s_disable }}"
+# The first server creates the cluster; the others join it through the VIP.
+k3s_server_config_join: "{{ {'cluster-init': true} if k3s_server_is_primary | bool else {'server': k3s_server_url} }}"
+k3s_server_config_node_ip: "{{ {'node-ip': k3s_node_ip} if (k3s_node_ip | default('')) | length > 0 else {} }}"
+k3s_server_config: >-
+  {{ k3s_server_config_base
+     | combine(k3s_server_config_join, k3s_server_config_node_ip, k3s_server_extra_config) }}

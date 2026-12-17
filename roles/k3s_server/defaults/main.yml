@@ -1,0 +1,12 @@
+---
+# Cluster-wide settings (k3s_version, k3s_api_vip, kube_vip_*, ...) live in
+# inventory/homelab/group_vars/all/main.yml so both roles share one copy.
+# Only role-specific fallbacks are kept here.
+k3s_install_script_url: https://get.k3s.io
+kube_vip_image: ghcr.io/kube-vip/kube-vip
+k3s_node_labels: []
+k3s_node_taints: []
+
+# How long to wait for a node to report Ready (retries x delay seconds).
+k3s_ready_retries: 30
+k3s_ready_delay: 10

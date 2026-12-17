@@ -1,0 +1,56 @@
+---
+- name: Install base packages
+  ansible.builtin.package:
+    name: "{{ prereq_packages }}"
+    state: present
+
+- name: Load kernel modules at boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/k3s.conf
+    content: |
+      # Managed by Ansible (homelab-setup)
+      {{ prereq_kernel_modules | join('\n') }}
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Check which kernel modules are loaded
+  ansible.builtin.command: cat /proc/modules
+  register: prereq_loaded_modules
+  changed_when: false
+
+- name: Load missing kernel modules now
+  ansible.builtin.command: "modprobe {{ item }}"
+  loop: "{{ prereq_kernel_modules }}"
+  when: (item ~ ' ') not in prereq_loaded_modules.stdout
+  changed_when: true
+
+- name: Set kernel parameters for Kubernetes networking
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-k3s.conf
+    content: |
+      # Managed by Ansible (homelab-setup)
+      {% for key, value in prereq_sysctl.items() %}
+      {{ key }} = {{ value }}
+      {% endfor %}
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload sysctl
+
+- name: Apply kernel parameters before installing k3s
+  ansible.builtin.meta: flush_handlers
+
+- name: Turn swap off now
+  ansible.builtin.command: swapoff -a
+  when:
+    - prereq_disable_swap | bool
+    - (ansible_facts['swaptotal_mb'] | int) > 0
+  changed_when: true
+
+- name: Keep swap off after reboot
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#\s]+\s+\S+\s+swap\s+.*)$'
+    replace: '# \1  # disabled by homelab-setup'
+  when: prereq_disable_swap | bool

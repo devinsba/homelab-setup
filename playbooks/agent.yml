@@ -1,0 +1,19 @@
+---
+# Adds or updates agent (worker / non-master) nodes only. The servers must
+# already be up (run site.yml once first).
+#
+# Join one new agent:
+#   ansible-playbook playbooks/agent.yml --ask-vault-pass --limit k3s-agent-2
+
+- name: Check the inventory before touching any node
+  hosts: localhost
+  gather_facts: false
+  roles:
+    - role: preflight
+
+- name: Prepare and join agent nodes
+  hosts: k3s_agent
+  become: true
+  roles:
+    - role: prereq
+    - role: k3s_agent

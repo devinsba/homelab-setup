@@ -1,0 +1,31 @@
+---
+# Builds or updates the whole cluster: HA servers first, then agents.
+#
+#   ansible-playbook playbooks/site.yml --ask-vault-pass
+
+- name: Check the inventory before touching any node
+  hosts: localhost
+  gather_facts: false
+  roles:
+    - role: preflight
+
+- name: Prepare every node
+  hosts: k3s_cluster
+  become: true
+  roles:
+    - role: prereq
+
+# One server at a time: the first server in the inventory creates the
+# cluster, the rest join it. Serial also makes upgrades rolling.
+- name: Install k3s servers
+  hosts: k3s_server
+  become: true
+  serial: 1
+  roles:
+    - role: k3s_server
+
+- name: Install k3s agents
+  hosts: k3s_agent
+  become: true
+  roles:
+    - role: k3s_agent
