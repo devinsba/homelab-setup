@@ -1,0 +1,207 @@
+# Unattended Debian installer for homelab nodes
+
+Builds a Debian USB installer that needs no keyboard, no monitor and no
+answers. Plug it into a machine, boot from it, walk away. When the machine
+powers itself off, it's installed: pull the stick, power it back on, and it's
+ready for the Ansible playbooks in this repo.
+
+> **Booting this stick erases a disk without asking.** After a short countdown
+> it wipes the first internal disk of whatever machine it's in. Label the
+> stick, and don't leave it plugged into anything you care about.
+
+## What you get on each machine
+
+- **Debian stable** (whatever the current amd64 netinst is when you build),
+  minimal: no desktop, no "standard system utilities", no recommended packages.
+  On top of the base system it adds only `openssh-server`, `sudo`, `python3`
+  (for Ansible), `nftables`, `apparmor`, `systemd-timesyncd` and
+  `unattended-upgrades`.
+- **One user, `brian`**, with your public SSH keys from
+  [github.com/devinsba.keys](https://github.com/devinsba.keys) in
+  `~/.ssh/authorized_keys` and **passwordless sudo**. No password by default,
+  so login is SSH keys only. Root has no password and can't log in.
+- **Disk:** the whole disk, GPT, one ext4 `/` (plus the EFI or BIOS boot
+  partition). **No swap**, since k3s wants it off.
+- **Hostname** `node-xxxxxx`, the last 6 hex digits of the network card's MAC
+  address, so machines installed from the same stick never clash and you can
+  match them to your router's DHCP leases. The console login screen shows the
+  machine's IP address.
+- **Network:** DHCP on the first wired interface with a link. Give each machine
+  a DHCP reservation in your router, then put those IPs in
+  `inventory/homelab/hosts.yml` as each node's `ansible_host`, with
+  `ansible_user: brian`.
+
+### Hardening
+
+- SSH: public keys only (`AuthenticationMethods publickey`), only `brian`
+  (`AllowUsers`), no root login, no passwords or keyboard-interactive, 3 tries
+  per connection, and no X11, agent or TCP forwarding or tunnels. If you want
+  SSH port forwarding later, flip `AllowTcpForwarding` in
+  `files/sshd-hardening.conf`.
+- Root and `brian` passwords locked (unless you set a password, below).
+- Inbound firewall (nftables), default drop. Open: SSH (rate-limited), the k3s
+  cluster ports (6443 API, 2379-2380 etcd, 10250 kubelet, 8472/udp flannel
+  VXLAN, 51820-51821/udp flannel WireGuard, 5001 embedded registry), ICMP,
+  DHCP replies, and anything from the k3s pod and service networks
+  (10.42.0.0/16, 10.43.0.0/16) or their interfaces. Forwarded traffic (pods,
+  NodePorts, the k3s load balancer) isn't filtered here; k3s manages that.
+  Rules are in `files/nftables.conf`; they replace only their own table, and
+  stopping `nftables.service` removes only that table, so k3s's rules survive.
+- Kernel settings (`files/sysctl-hardening.conf`): hide kernel pointers and
+  dmesg from users, restrict ptrace, no magic SysRq, no unprivileged BPF,
+  hardened BPF JIT, protected links/FIFOs, no core dumps of setuid programs,
+  SYN cookies, ignore ICMP redirects and source routing. Nothing that conflicts
+  with the IP forwarding and bridge settings the k3s role sets.
+- Unused network protocols and filesystems blocked from loading
+  (`files/modprobe-blacklist.conf`: DCCP, RDS, TIPC, CAN, ATM, old amateur
+  radio and Novell/AppleTalk stacks, cramfs, freevxfs, jffs2, hfs, hfsplus, udf,
+  FireWire).
+- AppArmor installed (Debian enables it by default).
+- Security updates installed automatically by `unattended-upgrades` (Debian's
+  default policy: security updates only, no automatic reboots).
+
+## Build the image
+
+Docker is the only requirement (works on macOS and Linux):
+
+```sh
+cd installer
+./build-in-docker.sh
+```
+
+Or natively on Debian/Ubuntu:
+
+```sh
+sudo apt install xorriso cpio curl openssl
+cd installer
+./build.sh
+```
+
+Either way, the result is `installer/out/homelab-debian-<version>-amd64-netinst.iso`
+plus a `.sha512` next to it. The build:
+
+1. fetches your SSH keys from GitHub (and fails if there are none, since the
+   machine would be unreachable),
+2. downloads the current Debian amd64 netinst image into `installer/cache/`
+   and checks it against Debian's published SHA-512 sums,
+3. adds the answers file and setup scripts to the installer, sets the boot
+   menu to start the automated install after 10 seconds, in both BIOS and UEFI
+   mode, and writes a new image that still boots from USB.
+
+**Keys are baked in at build time**, not fetched during the install. That way
+the install doesn't depend on reaching GitHub, every machine from one stick
+gets exactly the keys you saw when you built it, and nobody who can tamper
+with the network during the install can swap them. The catch: if you add or
+remove a key on GitHub, rebuild the image.
+
+## Write it to a USB stick
+
+Any stick of 1 GB or more. Everything on it is erased.
+
+**macOS:**
+
+```sh
+diskutil list                         # find the stick, e.g. /dev/disk4
+diskutil unmountDisk /dev/disk4
+sudo dd if=out/homelab-debian-*-netinst.iso of=/dev/rdisk4 bs=4m
+diskutil eject /dev/disk4
+```
+
+**Linux:**
+
+```sh
+lsblk                                 # find the stick, e.g. /dev/sdb
+sudo dd if=out/homelab-debian-*-netinst.iso of=/dev/sdb bs=4M status=progress conv=fsync
+```
+
+Or use balenaEtcher or Raspberry Pi Imager ("Use custom"), or Rufus in DD mode
+on Windows. Double-check the device name: `dd` to the wrong disk erases it.
+
+## Install a machine
+
+1. Plug in the stick and a network cable (the installer downloads packages, so
+   it needs internet; Wi-Fi isn't set up).
+2. Boot from the stick (often F12, F11 or Esc at power-on). Secure Boot can
+   stay on.
+3. Walk away.
+4. When it **powers off**, it's done. Remove the stick and power it on.
+
+It powers off instead of rebooting on purpose: a reboot with the stick still
+in could start the install again. Set `FINISH=reboot` if you'd rather it
+reboot.
+
+Which disk: set nothing and it picks the first **internal** disk that is at
+least 8 GiB, NVMe before SATA, never the stick it booted from and never a
+removable drive. If it can't find one, the installer stops and asks instead of
+guessing. To force a disk, set `TARGET_DISK=/dev/sda` and rebuild.
+
+## Settings
+
+Defaults are in [`config.env`](config.env). To change one, either create
+`installer/config.local.env` (git-ignored) with the lines you want to override,
+or set it when you build, e.g. `HOSTNAME_PREFIX=k3s ./build-in-docker.sh`.
+
+Nothing needs filling in: the user (`brian`) and GitHub account (`devinsba`)
+are already set. Things you might want to change:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ADMIN_PASSWORD_HASH` | empty (password locked) | A console password for `brian`, as a hash from `openssl passwd -6`. Handy if SSH ever breaks and you're at the keyboard. Keep it in `config.local.env`. |
+| `EXTRA_AUTHORIZED_KEYS_FILE` | empty | A file of extra public keys to add after the GitHub ones. |
+| `HOSTNAME_PREFIX` | `node` | Hostname prefix. Empty keeps the DHCP name. |
+| `DOMAIN` | `home.arpa` | DNS domain (`home.arpa` is the standard name for home networks). |
+| `TARGET_DISK` | empty (auto) | Force the install disk. |
+| `TIMEZONE`, `LOCALE`, `KEYMAP` | `America/New_York`, `en_US.UTF-8`, `us` | |
+| `APT_PROXY` | empty | An apt cache like `http://apt-cache:3142`, to speed up many installs. |
+| `FIREWALL` | `true` | `false` installs without the nftables rules. |
+| `FINISH` | `poweroff` | Or `reboot`. |
+| `BOOT_TIMEOUT` | `10` | Seconds before the boot menu starts the install. |
+| `DEBIAN_ISO` | empty (download) | Use a Debian amd64 netinst `.iso` you already have. |
+
+## How it works
+
+| File | Role |
+|---|---|
+| `build.sh` | Fetches keys and the Debian image, fills in the templates, appends them to the installer's initrd, writes the new ISO with `xorriso -boot_image any replay` so BIOS, UEFI and USB booting carry over. |
+| `templates/preseed.cfg.in` | The installer's answers file. It sits in the initrd, so it's read before the first question. |
+| `templates/isolinux.cfg.in`, `templates/grub.cfg.in` | BIOS and UEFI boot menus: one entry, automated install, after a countdown. |
+| `files/partman-early.sh` | Runs just before partitioning: picks the disk and the EFI or BIOS layout. |
+| `files/late.sh` | Runs at the end of the install: SSH keys, sudo, locks passwords, SSH/kernel/firewall hardening, hostname. |
+| `test/` | Smoke tests (see below). |
+
+The installed machine keeps a note of how it was built in
+`/etc/homelab-build-info`.
+
+## Tests
+
+`test/make-stand-in-iso.sh` builds a small fake "Debian" image with Debian's
+exact file layout and boot setup, but a test program in place of the real
+installer. `test/qemu-smoke.sh` boots `build.sh`'s output from it as a USB
+stick in QEMU, in BIOS and in UEFI mode, next to an NVMe disk, a virtio disk
+and a too-small disk, and checks that the boot menu passes the right options,
+the answers file and scripts are in place, and the disk picker chooses the
+right disk and never the stick. These don't need Debian's servers and don't
+run a real install.
+
+The full test is a real install into a VM, e.g. with QEMU:
+
+```sh
+qemu-img create -f qcow2 disk.qcow2 20G
+# Drop the -bios line to test BIOS mode; the OVMF path varies by distro.
+qemu-system-x86_64 -enable-kvm -m 2048 -machine q35 \
+  -bios /usr/share/ovmf/OVMF.fd \
+  -drive file=disk.qcow2,if=virtio \
+  -drive file=out/homelab-debian-*-netinst.iso,if=none,id=usb,format=raw \
+  -device qemu-xhci -device usb-storage,drive=usb \
+  -nic user,hostfwd=tcp::2222-:22
+# when it powers off, start it again without the usb lines, then:
+ssh -p 2222 brian@localhost
+```
+
+## Not covered
+
+- Only amd64 PCs. Raspberry Pis and other ARM boards install differently.
+- Static IPs: use DHCP reservations instead.
+- Disk encryption: an unattended reboot can't type a passphrase, so it's off.
+- The Debian image's checksum list is fetched over HTTPS but its GPG signature
+  isn't checked.

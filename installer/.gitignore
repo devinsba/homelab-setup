@@ -1,0 +1,6 @@
+# Downloaded Debian images and checksums
+/cache/
+# Built images
+/out/
+# Your local overrides (may hold a password hash)
+/config.local.env
