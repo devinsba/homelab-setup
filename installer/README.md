@@ -138,6 +138,45 @@ least 8 GiB, NVMe before SATA, never the stick it booted from and never a
 removable drive. If it can't find one, the installer stops and asks instead of
 guessing. To force a disk, set `TARGET_DISK=/dev/sda` and rebuild.
 
+## Find the installed machines
+
+Once a machine has been installed and powered back on, run this on your Mac
+(or any Linux box) on the same network:
+
+```sh
+cd installer
+./discover-nodes.sh            # or: ./discover-nodes.sh --yaml
+```
+
+It needs nothing beyond what macOS ships with, and your SSH key loaded (as
+for any SSH login). It prints something like:
+
+```
+Looking for SSH on 192.168.1.0/24 on en0 (254 addresses)...
+5 address(es) have SSH open. Logging in as brian...
+HOSTNAME     IP             MAC                INSTALLED
+node-0e1f22  192.168.1.9    3c:ec:ef:0e:1f:22  2026-12-26T03:11:40Z
+node-a4b5c6  192.168.1.21   3c:ec:ef:a4:b5:c6  2026-12-26T03:11:40Z
+
+2 node(s) found on 192.168.1.0/24.
+3 other SSH host(s) aren't nodes; -v lists them.
+```
+
+`--yaml` adds `ansible_host` lines to paste into
+`inventory/homelab/hosts.yml`. `-s 192.168.1.0/24` scans a different subnet,
+`-i ~/.ssh/key` picks the SSH key, and `-v` lists the other SSH devices and
+why they were left out.
+
+How it tells nodes apart: it tries every address on your subnet for an open
+SSH port, logs in to each as `brian` with your key, and lists only the ones
+that let you in and have `/etc/homelab-build-info`, which this installer
+writes. So a NAS or router with SSH doesn't show up. It reads the hostname and
+that file, and changes nothing. It doesn't check or save host keys, because
+every reinstall gives a node a new one.
+
+The image doesn't run mDNS (Bonjour/avahi) on purpose: that would be another
+service listening on every node, and the SSH scan finds them anyway.
+
 ## Settings
 
 Defaults are in [`config.env`](config.env). To change one, either create
@@ -171,6 +210,7 @@ are already set. Things you might want to change:
 | `files/partman-early.sh` | Runs just before partitioning: picks the disk and the EFI or BIOS layout. |
 | `files/late.sh` | Runs at the end of the install: SSH keys, sudo, locks passwords, SSH/kernel/firewall hardening, hostname. |
 | `files/pick-iface.sh` | Picks the network card the hostname comes from. |
+| `discover-nodes.sh` | Finds installed nodes on your network (runs on your Mac, not on the nodes). |
 | `test/` | Smoke tests (see below). |
 
 The installed machine keeps a note of how it was built in
