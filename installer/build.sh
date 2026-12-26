@@ -156,7 +156,8 @@ render templates/isolinux.cfg.in > "$WORK/isolinux.cfg"
 render templates/grub.cfg.in > "$WORK/grub.cfg"
 
 cp files/partman-early.sh files/late.sh files/sshd-hardening.conf files/sysctl-hardening.conf \
-	files/modprobe-blacklist.conf files/nftables.conf files/nftables-override.conf "$extra/homelab/"
+	files/modprobe-blacklist.conf files/nftables.conf files/nftables-override.conf \
+	files/pick-iface.sh "$extra/homelab/"
 cp "$keys" "$extra/homelab/authorized_keys"
 
 shq() { printf "'%s'" "${1//\'/\'\\\'\'}"; } # single-quote for /bin/sh

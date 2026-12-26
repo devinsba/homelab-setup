@@ -22,8 +22,11 @@ ready for the Ansible playbooks in this repo.
   so login is SSH keys only. Root has no password and can't log in.
 - **Disk:** the whole disk, GPT, one ext4 `/` (plus the EFI or BIOS boot
   partition). **No swap**, since k3s wants it off.
-- **Hostname** `node-xxxxxx`, the last 6 hex digits of the network card's MAC
-  address, so machines installed from the same stick never clash and you can
+- **Hostname** `node-xxxxxx`, the last 6 hex digits of the MAC address of the
+  network card that has a connected link (cable plugged in and up). Bridges,
+  VPN and other virtual interfaces don't count. If more than one card has a
+  link, the one the installer got its network through wins. Machines
+  installed from the same stick never clash, and you can
   match them to your router's DHCP leases. The console login screen shows the
   machine's IP address.
 - **Network:** DHCP on the first wired interface with a link. Give each machine
@@ -167,6 +170,7 @@ are already set. Things you might want to change:
 | `templates/isolinux.cfg.in`, `templates/grub.cfg.in` | BIOS and UEFI boot menus: one entry, automated install, after a countdown. |
 | `files/partman-early.sh` | Runs just before partitioning: picks the disk and the EFI or BIOS layout. |
 | `files/late.sh` | Runs at the end of the install: SSH keys, sudo, locks passwords, SSH/kernel/firewall hardening, hostname. |
+| `files/pick-iface.sh` | Picks the network card the hostname comes from. |
 | `test/` | Smoke tests (see below). |
 
 The installed machine keeps a note of how it was built in
@@ -180,8 +184,10 @@ installer. `test/qemu-smoke.sh` boots `build.sh`'s output from it as a USB
 stick in QEMU, in BIOS and in UEFI mode, next to an NVMe disk, a virtio disk
 and a too-small disk, and checks that the boot menu passes the right options,
 the answers file and scripts are in place, and the disk picker chooses the
-right disk and never the stick. These don't need Debian's servers and don't
-run a real install.
+right disk and never the stick. `test/pick-iface-test.sh` checks which network card
+the hostname comes from, against fake network setups (one card linked, two
+linked, bridges and VPNs, nothing linked). These don't need Debian's servers
+and don't run a real install.
 
 The full test is a real install into a VM, e.g. with QEMU:
 

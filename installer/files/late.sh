@@ -4,7 +4,7 @@
 # at /target. Sets up SSH access, sudo and the hardening for a homelab node.
 set -e
 
-# TARGET_ROOT and HOMELAB_SRC exist only so this can be tested outside the
+# TARGET_ROOT, HOMELAB_SRC and SYSFS_NET exist only so this can be tested outside the
 # installer.
 T=${TARGET_ROOT:-/target}
 SRC=${HOMELAB_SRC:-/homelab}
@@ -79,15 +79,24 @@ else
 	in-target systemctl disable nftables.service || true
 fi
 
-# --- Hostname from the MAC of the interface that has the default route ---------
+# --- Hostname from the MAC of the interface with a connected link --------------
+# Candidates are physical network cards (they have a device behind them, so
+# lo, bridges and VPN interfaces are skipped) whose link is up (carrier = 1).
+# If more than one has a link, the one carrying the default route wins, then
+# the first by name. If none reports a link, fall back to the default-route
+# interface, then to the first physical card.
+# shellcheck disable=SC1091
+. "$SRC/pick-iface.sh"
+
 if [ -n "$HOSTNAME_PREFIX" ]; then
-	iface=$(ip route show default 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit } }')
-	if [ -z "$iface" ]; then
-		for n in /sys/class/net/*; do
-			[ "${n##*/}" = lo ] || { iface=${n##*/}; break; }
-		done
+	iface=$(linked_iface)
+	if [ -z "$iface" ] || [ ! -r "$NET/$iface/address" ]; then
+		log "WARNING: no network card found; keeping the installer's hostname"
+		iface=
 	fi
-	mac=$(tr -d ':' < "/sys/class/net/$iface/address")
+fi
+if [ -n "$HOSTNAME_PREFIX" ] && [ -n "$iface" ]; then
+	mac=$(tr -d ':' < "$NET/$iface/address")
 	suffix=$(echo "$mac" | tail -c 7)
 	name="$HOSTNAME_PREFIX-$suffix"
 	echo "$name" > "$T/etc/hostname"
