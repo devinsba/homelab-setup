@@ -1,0 +1,134 @@
+---
+# Every task here runs once, on the machine running Ansible, through the
+# 1Password CLI (op). Token values are never printed.
+
+- name: Build the 1Password CLI account arguments
+  ansible.builtin.set_fact:
+    k3s_token_op_args: "{{ ['--account', k3s_token_op_account] if k3s_token_op_account | length > 0 else [] }}"
+  run_once: true
+
+- name: Check the 1Password CLI can open the vault
+  ansible.builtin.command:
+    argv: "{{ ['op'] + k3s_token_op_args + ['vault', 'get', k3s_token_op_vault, '--format', 'json'] }}"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  register: k3s_token_vault_check
+  changed_when: false
+  failed_when: false
+
+- name: Stop if 1Password isn't ready
+  ansible.builtin.fail:
+    msg: >-
+      The 1Password CLI couldn't open the "{{ k3s_token_op_vault }}" vault.
+      Check that op is installed, that the 1Password app integration (or
+      "op signin") is set up, and that the vault exists, or set
+      k3s_token_op_vault. op said: {{ (k3s_token_vault_check.stderr | default('', true) | trim)
+      or (k3s_token_vault_check.msg | default('nothing; is op on your PATH?', true)) }}
+  when: k3s_token_vault_check.rc != 0
+  run_once: true
+
+- name: Look for the token item in 1Password
+  ansible.builtin.command:
+    argv: "{{ ['op'] + k3s_token_op_args + ['item', 'get', k3s_token_op_item, '--vault', k3s_token_op_vault, '--format', 'json'] }}"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  register: k3s_token_item_check
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Stop on any 1Password error other than a missing item
+  ansible.builtin.fail:
+    msg: >-
+      Couldn't look up "{{ k3s_token_op_item }}" in the "{{ k3s_token_op_vault }}"
+      vault. op said: {{ k3s_token_item_check.stderr | trim }}
+  when:
+    - k3s_token_item_check.rc != 0
+    - "\"isn't an item\" not in k3s_token_item_check.stderr"
+  run_once: true
+
+- name: Create the token item on the first run
+  when: k3s_token_item_check.rc != 0
+  block:
+    # If k3s is already running on the first server (for example the item
+    # was deleted), keep its existing token instead of making a new one,
+    # because a new token can't join the existing cluster.
+    - name: Check for an existing token on the first server
+      ansible.builtin.stat:
+        path: /var/lib/rancher/k3s/server/token
+      delegate_to: "{{ groups['k3s_server'][0] }}"
+      become: true
+      run_once: true
+      register: k3s_token_existing_file
+
+    - name: Read the existing token from the first server
+      ansible.builtin.slurp:
+        src: /var/lib/rancher/k3s/server/token
+      delegate_to: "{{ groups['k3s_server'][0] }}"
+      become: true
+      run_once: true
+      register: k3s_token_existing
+      when: k3s_token_existing_file.stat.exists
+      no_log: true
+
+    - name: Pick the token to store
+      ansible.builtin.set_fact:
+        k3s_token_new: >-
+          {{ (k3s_token_existing.content | b64decode | trim)
+             if k3s_token_existing_file.stat.exists
+             else lookup('ansible.builtin.password', '/dev/null', length=k3s_token_length, chars=['ascii_letters', 'digits']) }}
+      run_once: true
+      no_log: true
+
+    - name: Save the token to 1Password
+      ansible.builtin.command:
+        argv: >-
+          {{ ['op'] + k3s_token_op_args
+             + ['item', 'create', '--category', 'password',
+                '--vault', k3s_token_op_vault, '--title', k3s_token_op_item,
+                '--tags', 'homelab,k3s',
+                ('password=' if k3s_token_op_field == 'password' else k3s_token_op_field ~ '[password]=') ~ k3s_token_new] }}
+      delegate_to: localhost
+      become: false
+      run_once: true
+      changed_when: true
+      no_log: true
+
+    - name: Say where the token was saved
+      ansible.builtin.debug:
+        msg: >-
+          {{ ('Saved the existing cluster token from ' ~ groups['k3s_server'][0])
+             if k3s_token_existing_file.stat.exists else 'Generated a new cluster token and saved it' }}
+          {{- ' to 1Password as "' ~ k3s_token_op_item ~ '" in the "' ~ k3s_token_op_vault ~ '" vault.' }}
+      run_once: true
+
+- name: Read the cluster token from 1Password
+  ansible.builtin.command:
+    argv: "{{ ['op'] + k3s_token_op_args + ['read', 'op://' ~ k3s_token_op_vault ~ '/' ~ k3s_token_op_item ~ '/' ~ k3s_token_op_field] }}"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  register: k3s_token_read
+  changed_when: false
+  no_log: true
+
+- name: Check the token looks usable
+  ansible.builtin.assert:
+    that:
+      - k3s_token_read.stdout | trim | length >= 16
+    fail_msg: >-
+      The "{{ k3s_token_op_field }}" field of "{{ k3s_token_op_item }}" in 1Password
+      is shorter than 16 characters. Put a longer random value there.
+    quiet: true
+  run_once: true
+  no_log: true
+
+- name: Keep the token for the rest of the run
+  ansible.builtin.set_fact:
+    k3s_cluster_token: "{{ k3s_token_read.stdout | trim }}"
+  delegate_to: localhost
+  delegate_facts: true
+  run_once: true
+  no_log: true

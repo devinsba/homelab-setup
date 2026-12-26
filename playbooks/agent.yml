@@ -3,13 +3,16 @@
 # already be up (run site.yml once first).
 #
 # Join one new agent:
-#   ansible-playbook playbooks/agent.yml --ask-vault-pass --limit k3s-agent-2
+#   ansible-playbook playbooks/agent.yml --limit k3s-agent-2
 
-- name: Check the inventory before touching any node
-  hosts: localhost
+# Runs once even with --limit, so adding a single node still gets the checks
+# and the cluster token.
+- name: Check the inventory and get the cluster token from 1Password
+  hosts: k3s_cluster
   gather_facts: false
   roles:
     - role: preflight
+    - role: k3s_token
 
 - name: Prepare and join agent nodes
   hosts: k3s_agent

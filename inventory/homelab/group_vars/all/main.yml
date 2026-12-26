@@ -9,8 +9,16 @@
 # DHCP range.
 k3s_api_vip: CHANGE_ME
 
-# Shared cluster secret. Kept in vault.yml (encrypted), see vault.yml.example.
-k3s_token: "{{ vault_k3s_token }}"
+# Shared cluster secret. Read from 1Password at the start of every run by the
+# k3s_token role, which creates the item on the first run. See README.
+k3s_token: "{{ hostvars['localhost']['k3s_cluster_token'] }}"
+
+# Where that token is kept in 1Password. The vault must already exist.
+k3s_token_op_vault: Homelab
+k3s_token_op_item: k3s-cluster-token
+k3s_token_op_field: password
+# Set when the 1Password CLI is signed in to more than one account.
+k3s_token_op_account: ""
 
 # --- Defaults you may want to change ----------------------------------------
 

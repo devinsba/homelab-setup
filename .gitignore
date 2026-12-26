@@ -4,5 +4,3 @@ kubeconfig
 
 # Ansible
 *.retry
-.vault-password
-.vault_pass*

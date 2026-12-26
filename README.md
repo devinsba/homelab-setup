@@ -31,7 +31,6 @@ ansible.cfg                       points at inventory/homelab by default
 inventory/homelab/
   hosts.yml                       your nodes (k3s_server and k3s_agent groups)
   group_vars/all/main.yml         cluster-wide settings (version, VIP, ...)
-  group_vars/all/vault.yml.example  template for the encrypted join token
   group_vars/k3s_agent.yml        settings for every agent node
   host_vars/k3s-agent-1.yml       example per-node settings
 playbooks/
@@ -40,16 +39,21 @@ playbooks/
   reset.yml                       uninstall k3s (destructive, needs confirmation)
 roles/
   preflight/                      stops early if anything is still CHANGE_ME
+  k3s_token/                      gets the join token from 1Password, creating it on the first run
   prereq/                         packages, kernel modules, sysctl, swap off
   k3s_server/                     server install, kube-vip, kubeconfig fetch
   k3s_agent/                      agent install and join
 ```
 
-No Ansible Galaxy collections are needed; everything uses `ansible.builtin`.
+No Ansible Galaxy collections are needed; everything uses `ansible.builtin`
+and the 1Password CLI.
 
 ## Requirements
 
-- On your machine: `ansible-core` 2.15 or newer (`pipx install ansible-core`).
+- On your machine: `ansible-core` 2.15 or newer (`pipx install ansible-core`)
+  and the [1Password CLI](https://developer.1password.com/docs/cli/get-started/)
+  (`op`, version 2), with the 1Password app integration turned on so `op`
+  unlocks with the app.
 - On each node: a systemd Linux distro (written for Debian/Ubuntu; RHEL-family
   hosts with SELinux also need the `container-selinux` package),
   SSH access as a user with passwordless sudo, and internet access to
@@ -71,19 +75,9 @@ to run while any are left.
      listed bootstraps the cluster**.
 2. **API virtual IP**, `k3s_api_vip` in `inventory/homelab/group_vars/all/main.yml`:
    an unused IP on the servers' subnet, outside your DHCP range.
-3. **Join token**, in an encrypted vault file:
-
-   ```sh
-   cd inventory/homelab/group_vars/all
-   cp vault.yml.example vault.yml
-   openssl rand -hex 32            # paste this as vault_k3s_token
-   $EDITOR vault.yml
-   ansible-vault encrypt vault.yml
-   ```
-
-   Keep the token the same for the life of the cluster. Optionally save the
-   vault password in `.vault-password` (git-ignored) and uncomment
-   `vault_password_file` in `ansible.cfg`.
+3. **1Password vault** for the join token. Create a vault named `Homelab`
+   in 1Password, or set `k3s_token_op_vault` to one you already have.
+   That's all: you don't make the token yourself (see below).
 
 Optional: if your servers have more than one NIC, set `kube_vip_interface`
 (and `k3s_node_ip` per host) so the VIP and node traffic use the right one.
@@ -92,10 +86,13 @@ Optional: if your servers have more than one NIC, set `kube_vip_interface`
 
 ```sh
 # Check SSH and sudo work everywhere
-ansible all -m ansible.builtin.ping --ask-vault-pass
+ansible all -m ansible.builtin.ping
+
+# Check 1Password is ready (should print the vault's details)
+op vault get Homelab
 
 # Build the cluster
-ansible-playbook playbooks/site.yml --ask-vault-pass
+ansible-playbook playbooks/site.yml
 
 # Use it
 export KUBECONFIG=$PWD/kubeconfig
@@ -108,7 +105,8 @@ changed.
 
 ### What happens, in order
 
-1. Preflight checks the inventory and secrets on your machine.
+1. Preflight checks the inventory on your machine, then the join token is
+   read from 1Password (created on the first run, see below).
 2. Every node gets base packages, the `overlay` and `br_netfilter` kernel
    modules, IP forwarding sysctls, and swap turned off.
 3. Servers are installed **one at a time**. The first one starts the etcd
@@ -137,11 +135,39 @@ changed.
 3. Join just that node:
 
    ```sh
-   ansible-playbook playbooks/agent.yml --ask-vault-pass --limit k3s-agent-2
+   ansible-playbook playbooks/agent.yml --limit k3s-agent-2
    ```
 
 Settings shared by every agent live in `inventory/homelab/group_vars/k3s_agent.yml`.
 Agents get the label `node-role.homelab/worker=true` by default.
+
+## The join token and 1Password
+
+Every server and agent joins the cluster with one shared token. It lives in
+1Password, not in this repo, and Ansible reads it with the `op` CLI at the
+start of each run. 1Password may ask you to approve that the first time.
+
+On the **first run**, if the item isn't there yet, Ansible creates it:
+
+- a Password item named `k3s-cluster-token`, tagged `homelab` and `k3s`,
+  in the `Homelab` vault, with the token in its `password` field
+- a new random 64-character token, unless k3s is already running on the
+  first server, in which case it saves that server's existing token instead
+  so the cluster keeps working
+
+Later runs just read it. Don't change or delete the item while the cluster
+exists: nodes can't join with a different token. If it does get deleted, the
+next run saves the first server's token back.
+
+| Setting | Default |
+|---|---|
+| `k3s_token_op_vault` | `Homelab` (must already exist) |
+| `k3s_token_op_item` | `k3s-cluster-token` |
+| `k3s_token_op_field` | `password` |
+| `k3s_token_op_account` | empty: the CLI's default account. Set it if `op` is signed in to more than one |
+
+Use names without `/` in them, since the token is read with an
+`op://vault/item/field` reference.
 
 ## Upgrading k3s
 
@@ -163,6 +189,7 @@ so drain anything sensitive yourself.
 | CNI | k3s default (flannel, VXLAN) | `k3s_server_extra_config` |
 | Swap | turned off | `prereq_disable_swap` |
 | Install method | official `get.k3s.io` script, pinned version | `k3s_install_script_url` |
+| Join token | 64 random characters, created in 1Password on the first run | `k3s_token_*` |
 | Kubeconfig | `./kubeconfig`, context `homelab` | `k3s_kubeconfig_dest`, `k3s_cluster_name` |
 
 Any other k3s flag can go in `k3s_server_extra_config` or
