@@ -45,9 +45,9 @@ k3s_api_port: 6443
 
 # Bonjour (mDNS) name for the API VIP. Whichever server currently holds the
 # VIP advertises this name, so Macs on the same network can reach the API as
-# https://k3s.local:6443. It must end in .local. Set to "" to turn it off.
+# https://homelab-k3s.local:6443. It must end in .local. Set to "" to turn it off.
 # Nodes still join by k3s_api_endpoint, since they don't resolve .local names.
-k3s_api_mdns_name: k3s.local
+k3s_api_mdns_name: homelab-k3s.local
 
 # Host the fetched kubeconfig points at: the Bonjour name when it's on,
 # otherwise the API endpoint. Set it to k3s_api_endpoint to use the raw IP.

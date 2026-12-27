@@ -12,7 +12,7 @@ cluster that the rest of the self-hosted software factory runs on.
   talk to that VIP, never to one specific server.
 - **Any number of k3s agents** (worker / non-master nodes), with a separate
   playbook for adding one later.
-- A **Bonjour (mDNS) name**, `k3s.local` by default, advertised for the VIP
+- A **Bonjour (mDNS) name**, `homelab-k3s.local` by default, advertised for the VIP
   by whichever server holds it, so your Mac reaches the API by name.
 - An admin **kubeconfig** written to `./kubeconfig`, pointed at that name.
 
@@ -179,13 +179,13 @@ Use names without `/` in them, since the token is read with an
 
 kube-vip moves the API address between servers. On each server, a watcher
 service (`k3s-vip-mdns`) checks every 2 seconds whether that server holds the
-VIP. Only the server holding it advertises `k3s.local`, so the name always
+VIP. Only the server holding it advertises `homelab-k3s.local`, so the name always
 answers from the right machine. When the VIP moves, the old holder withdraws
 the name and the new one picks it up within a few seconds.
 
 While a server holds the VIP, the watcher:
 
-- adds a `k3s.local` line to `/etc/avahi/hosts` and reloads Avahi. Avahi
+- adds a `homelab-k3s.local` line to `/etc/avahi/hosts` and reloads Avahi. Avahi
   publishes that itself, so it works with the installer's Avahi config,
   which doesn't let other programs publish anything.
 - marks the VIP "deprecated" on the interface. It still takes traffic and
@@ -194,10 +194,10 @@ While a server holds the VIP, the watcher:
   also stops the node from using the VIP as the source of its own outgoing
   connections.
 
-- `k3s.local` is added to the API certificate (`tls-san`), so `kubectl` and
+- `homelab-k3s.local` is added to the API certificate (`tls-san`), so `kubectl` and
   browsers accept it.
 - Macs resolve `.local` names with no setup. Check it with
-  `dns-sd -G v4 k3s.local` (Ctrl-C to stop) or `ping k3s.local`.
+  `dns-sd -G v4 homelab-k3s.local` (Ctrl-C to stop) or `ping homelab-k3s.local`.
 - Nodes still join by the VIP address, because Debian doesn't resolve
   `.local` names unless you add `libnss-mdns`.
 - On nodes built with the Debian USB installer, its Avahi config is left as
@@ -215,7 +215,7 @@ While a server holds the VIP, the watcher:
 
 | Setting | Default |
 |---|---|
-| `k3s_api_mdns_name` | `k3s.local`; set to `""` to turn it off and remove the watcher |
+| `k3s_api_mdns_name` | `homelab-k3s.local`; set to `""` to turn it off and remove the watcher |
 | `k3s_kubeconfig_host` | the Bonjour name when it's on, otherwise the VIP |
 
 ## Upgrading k3s
@@ -239,8 +239,8 @@ so drain anything sensitive yourself.
 | Swap | turned off | `prereq_disable_swap` |
 | Install method | official `get.k3s.io` script, pinned version | `k3s_install_script_url` |
 | Join token | 64 random characters, created in 1Password on the first run | `k3s_token_*` |
-| API name | `k3s.local` over Bonjour, from the VIP holder | `k3s_api_mdns_name` |
-| Kubeconfig | `./kubeconfig`, context `homelab`, server `https://k3s.local:6443` | `k3s_kubeconfig_dest`, `k3s_cluster_name`, `k3s_kubeconfig_host` |
+| API name | `homelab-k3s.local` over Bonjour, from the VIP holder | `k3s_api_mdns_name` |
+| Kubeconfig | `./kubeconfig`, context `homelab`, server `https://homelab-k3s.local:6443` | `k3s_kubeconfig_dest`, `k3s_cluster_name`, `k3s_kubeconfig_host` |
 
 Any other k3s flag can go in `k3s_server_extra_config` or
 `k3s_agent_extra_config` (flag name without `--`), for example:
