@@ -78,10 +78,11 @@ d-i apt-setup/security_host string security.debian.org
 ### Packages: no tasks (no "standard system utilities", no desktop).
 # openssh-server for access, sudo, python3 for Ansible, nftables for the
 # firewall, apparmor (k3s/containerd use it), systemd-timesyncd (etcd needs
-# accurate clocks), unattended-upgrades for security updates, and
-# avahi-daemon for mDNS (unless MDNS=false).
+# accurate clocks), unattended-upgrades for security updates, firmware-realtek
+# (Realtek network cards, common in small PCs, may need it), and avahi-daemon
+# for mDNS (unless MDNS=false). late.sh adds systemd-resolved.
 tasksel tasksel/first multiselect
-d-i pkgsel/include string openssh-server sudo python3 ca-certificates nftables apparmor unattended-upgrades systemd-timesyncd@@MDNS_PACKAGES@@
+d-i pkgsel/include string openssh-server sudo python3 ca-certificates nftables apparmor unattended-upgrades systemd-timesyncd firmware-realtek@@MDNS_PACKAGES@@
 d-i pkgsel/upgrade select full-upgrade
 d-i pkgsel/update-policy select unattended-upgrades
 popularity-contest popularity-contest/participate boolean false

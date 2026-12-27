@@ -1,0 +1,30 @@
+# Managed by homelab-setup/installer.
+#
+# DHCP on every wired network card, whatever its name and whichever port the
+# cable is in. The Debian installer would otherwise configure only the one
+# interface it used, by the name it had during the install; if the installed
+# system names that card differently (it happens, e.g. eno1 vs enp1s0), the
+# node boots with no network at all.
+#
+# en* and eth* are physical cards. The interfaces k3s and flannel create
+# (cni0, flannel.1, veth*) don't match, so they stay unmanaged.
+[Match]
+Name=en* eth*
+
+[Link]
+# Booting is "online" once any one card has an address (see the
+# wait-online override), not all of them.
+RequiredForOnline=routable
+
+[Network]
+DHCP=yes
+# Router advertisements for IPv6, if the network has them.
+IPv6AcceptRA=yes
+# mDNS is avahi's job, LLMNR isn't wanted.
+MulticastDNS=no
+LLMNR=no
+
+[DHCPv4]
+# Tell the router our hostname (node-xxxxxx), so it shows in its client list.
+SendHostname=yes
+UseDomains=yes

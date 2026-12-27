@@ -15,7 +15,8 @@ ready for the Ansible playbooks in this repo.
   minimal: no desktop, no "standard system utilities", no recommended packages.
   On top of the base system it adds only `openssh-server`, `sudo`, `python3`
   (for Ansible), `nftables`, `apparmor`, `systemd-timesyncd`,
-  `unattended-upgrades` and `avahi-daemon` (for `.local` names).
+  `systemd-resolved`, `unattended-upgrades`, `avahi-daemon` (for `.local`
+  names) and `firmware-realtek` (Realtek network cards, common in small PCs).
 - **One user, `brian`**, with your public SSH keys from
   [github.com/devinsba.keys](https://github.com/devinsba.keys) in
   `~/.ssh/authorized_keys` and **passwordless sudo**. No password by default,
@@ -32,7 +33,10 @@ ready for the Ansible playbooks in this repo.
 - **Bonjour name:** each node answers for `node-xxxxxx.local`, so from your
   Mac `ssh brian@node-xxxxxx.local` works with no DNS setup. Set `MDNS=false`
   to leave this out.
-- **Network:** DHCP on the first wired interface with a link. Give each machine
+- **Network:** DHCP on every wired network card, whatever the card is called
+  and whichever port the cable is in (systemd-networkd, with
+  systemd-resolved for DNS). The node counts as online once any one card has
+  an address, and it sends its hostname to the router. Give each machine
   a DHCP reservation in your router, then put those IPs in
   `inventory/homelab/hosts.yml` as each node's `ansible_host`, with
   `ansible_user: brian`.
@@ -166,6 +170,26 @@ least 8 GiB, NVMe before SATA, never the stick it booted from and never a
 removable drive. If it can't find one, the installer stops and asks instead of
 guessing. To force a disk, set `TARGET_DISK=/dev/sda` and rebuild.
 
+### If a node doesn't answer
+
+Plug a monitor into it. You don't need to log in: above the login prompt it
+shows its hostname, each network card with its link state, MAC and IPv4
+address, whether SSH, the firewall and mDNS are running, and any network card
+firmware errors. It refreshes every minute; press Enter to redraw it.
+
+- **No login prompt at all,** or "No bootable device": the installed system
+  didn't boot. Check the firmware's boot list for the "debian" entry and,
+  on Dell OptiPlex models, that SATA Operation is set to AHCI rather than RAID.
+- **A card shows `up` but "no IPv4 address":** DHCP isn't answering on it.
+- **All cards `down`:** the cable, or a card that needs firmware (look for the
+  firmware line).
+- **Everything looks right:** compare the IPv4 address with the one you're
+  connecting to; your router's client list can show an old address from the
+  install.
+
+The login prompt only lets you in if you built the image with a console
+password (`ADMIN_PASSWORD_HASH`).
+
 ## Find the installed machines
 
 Once a machine has been installed and powered back on, run this on your Mac
@@ -246,6 +270,9 @@ Debian build container or the Debian installer.
 | `files/late.sh` | Runs at the end of the install: SSH keys, sudo, locks passwords, SSH/kernel/firewall hardening, hostname. |
 | `files/pick-iface.sh` | Picks the network card the hostname (and mDNS) use. |
 | `files/avahi-daemon.conf` | mDNS settings: the node's own name only. |
+| `files/avahi-interfaces.sh` | Points mDNS at the physical network cards at every start. |
+| `files/networkd-wired.network` | DHCP on every wired network card. |
+| `files/console-status.sh` | Network status on the console login screen. |
 | `build-in-docker.zsh` | Runs `build.sh` in a Debian container, from your Mac. |
 | `write-usb.zsh` | Writes the image to a flash drive on macOS, after asking which one. |
 | `discover-nodes.zsh` | Finds installed nodes on your network (runs on your Mac, not on the nodes). |

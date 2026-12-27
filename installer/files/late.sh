@@ -114,11 +114,42 @@ elif [ -n "$HOSTNAME_PREFIX" ]; then
 	log "keeping the installer's hostname"
 fi
 
+# --- Networking: DHCP on every wired card -----------------------------------------
+# The installer configures only the card it used, under the name that card had
+# in the installer (in /etc/network/interfaces). If the installed system names
+# it differently, the node comes up with no network. So hand networking to
+# systemd-networkd with DHCP on every wired card instead, whatever its name.
+# systemd-resolved is needed for DNS from DHCP. If it can't be installed, keep
+# the installer's own setup rather than leave the node with no DNS.
+if in-target sh -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd-resolved'; then
+	install_file 644 "$SRC/networkd-wired.network" /etc/systemd/network/20-homelab-wired.network
+	install_file 644 "$SRC/networkd-wait-online-any.conf" /etc/systemd/system/systemd-networkd-wait-online.service.d/homelab.conf
+	install_file 644 "$SRC/resolved-homelab.conf" /etc/systemd/resolved.conf.d/homelab.conf
+	if [ -f "$T/etc/network/interfaces" ]; then
+		cp "$T/etc/network/interfaces" "$T/etc/network/interfaces.installer"
+	fi
+	printf '%s\n' '# Managed by homelab-setup/installer. Wired cards are set up by' \
+		'# systemd-networkd (/etc/systemd/network/20-homelab-wired.network).' \
+		'# The installer'"'"'s original file is interfaces.installer.' \
+		'auto lo' 'iface lo inet loopback' > "$T/etc/network/interfaces"
+	in-target systemctl enable systemd-networkd.service systemd-resolved.service
+	log "networking: DHCP on every wired card via systemd-networkd"
+else
+	log "WARNING: could not install systemd-resolved; keeping the installer's network setup"
+fi
+
+# --- Console status: network state on the login screen --------------------------
+install_file 755 "$SRC/console-status.sh" /usr/local/libexec/homelab-console-status
+install_file 644 "$SRC/console-status.service" /etc/systemd/system/homelab-console-status.service
+install_file 644 "$SRC/console-status.timer" /etc/systemd/system/homelab-console-status.timer
+in-target systemctl enable homelab-console-status.timer
+
 # --- mDNS (Bonjour), so <hostname>.local resolves from a Mac --------------------
 # avahi-daemon answers for this machine's own name and nothing else: no
 # services are advertised, nothing about the machine is published beyond its
-# addresses, and it only talks on the network card picked above, never on
-# the interfaces k3s creates.
+# addresses, and it only talks on physical network cards, never on the
+# interfaces k3s creates. The card list is worked out again at every start
+# (homelab-avahi-interfaces), so a renamed card or a moved cable still works.
 if [ "$MDNS" = true ]; then
 	if [ -n "$iface" ]; then
 		allow="allow-interfaces=$iface"
@@ -129,8 +160,10 @@ if [ "$MDNS" = true ]; then
 	install_file 644 "$SRC/avahi-daemon.conf.rendered" /etc/avahi/avahi-daemon.conf
 	# Advertise no services (Debian ships none here, but make sure).
 	rm -f "$T"/etc/avahi/services/*.service
+	install_file 755 "$SRC/avahi-interfaces.sh" /usr/local/libexec/homelab-avahi-interfaces
+	install_file 644 "$SRC/avahi-interfaces.conf" /etc/systemd/system/avahi-daemon.service.d/homelab-interfaces.conf
 	in-target systemctl enable avahi-daemon.service
-	log "mDNS enabled on ${iface:-all interfaces but the k3s ones}"
+	log "mDNS enabled on the physical network cards"
 fi
 
 # Show the IP address on the console login screen, so a monitor is enough to

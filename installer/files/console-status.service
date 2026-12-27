@@ -1,0 +1,9 @@
+# Managed by homelab-setup/installer.
+[Unit]
+Description=Show network status on the console login screen
+After=network-online.target ssh.service nftables.service avahi-daemon.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/homelab-console-status
