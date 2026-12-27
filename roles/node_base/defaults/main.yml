@@ -1,0 +1,33 @@
+---
+# Brings a node installed from an older USB image up to what the current
+# installer sets up, so it doesn't need a reinstall. Each part can be turned
+# off. The config files themselves come from installer/files, so the
+# installer and this role can't drift apart.
+node_base_installer_files: "{{ role_path }}/../../installer/files"
+
+# Signed shim + GRUB on UEFI machines, so the node boots with Secure Boot on.
+node_base_secure_boot: true
+
+# DHCP on every wired card via systemd-networkd (instead of the one card the
+# installer configured, by the name it had during the install). Needs one
+# reboot, done here one node at a time; see node_base_reboot.
+node_base_network: true
+
+# Reboot to switch networking over. false leaves the switch for the next
+# reboot you do yourself.
+node_base_reboot: true
+node_base_reboot_timeout: 900
+
+# If a rebooted node has no default route this many seconds after boot, it
+# puts the installer's old network setup back and brings that up, so it
+# stays reachable over SSH. Removed again once the switch is confirmed.
+node_base_fallback_seconds: 180
+
+# Network card firmware. Realtek cards are common in small PCs.
+node_base_firmware_packages:
+  - firmware-realtek
+
+# Re-check the Bonjour interfaces at every Avahi start, and show network
+# status on the console login screen.
+node_base_avahi_fix: true
+node_base_console_status: true

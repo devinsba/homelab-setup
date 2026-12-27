@@ -1,0 +1,41 @@
+---
+# Older images pinned Avahi to the card's name at install time. Work the
+# list of physical cards out at every Avahi start instead.
+- name: Read the Avahi config
+  ansible.builtin.stat:
+    path: /etc/avahi/avahi-daemon.conf
+  register: node_base_avahi_conf
+
+- name: Re-check Bonjour interfaces at every start
+  when: node_base_avahi_conf.stat.exists
+  block:
+    - name: Create the directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /usr/local/libexec
+        - /etc/systemd/system/avahi-daemon.service.d
+
+    - name: Install the interface script
+      ansible.builtin.copy:
+        src: "{{ node_base_installer_files }}/avahi-interfaces.sh"
+        dest: /usr/local/libexec/homelab-avahi-interfaces
+        owner: root
+        group: root
+        mode: "0755"
+      notify: Restart avahi-daemon
+
+    - name: Run it before avahi-daemon starts
+      ansible.builtin.copy:
+        src: "{{ node_base_installer_files }}/avahi-interfaces.conf"
+        dest: /etc/systemd/system/avahi-daemon.service.d/homelab-interfaces.conf
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart avahi-daemon

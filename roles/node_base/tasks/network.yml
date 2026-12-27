@@ -1,0 +1,184 @@
+---
+# Older images configured only the card the installer used, by the name it
+# had during the install (/etc/network/interfaces). Switch to
+# systemd-networkd with DHCP on every wired card, like the current
+# installer. Done so a run can't strand the node:
+#   1. check the card SSH is using will be covered by the new config,
+#   2. write everything but change nothing that's running,
+#   3. reboot (this play runs one node at a time),
+#   4. if the node has no network after boot, a one-shot fallback puts the
+#      old setup back so SSH still works, and this play stops with a message.
+- name: Check whether this node already uses systemd-networkd
+  ansible.builtin.stat:
+    path: /etc/systemd/network/20-homelab-wired.network
+  register: node_base_networkd_file
+
+- name: Check the card SSH uses will get DHCP from the new setup
+  ansible.builtin.assert:
+    that: (ansible_facts['default_ipv4']['interface'] | default('')) is match('^(en|eth)')
+    fail_msg: >-
+      The default route is on '{{ ansible_facts['default_ipv4']['interface'] | default('none') }}',
+      which the new setup (DHCP on en* and eth* cards) wouldn't cover, so
+      switching could cut this node off. Nothing was changed. Set
+      node_base_network=false to skip this part.
+    quiet: true
+  when: not node_base_networkd_file.stat.exists
+
+- name: Create the config directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/systemd/network
+    - /etc/systemd/system/systemd-networkd-wait-online.service.d
+    - /etc/systemd/resolved.conf.d
+    - /usr/local/libexec
+
+- name: Write the systemd-networkd config
+  ansible.builtin.copy:
+    src: "{{ node_base_installer_files }}/{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: networkd-wired.network, dest: /etc/systemd/network/20-homelab-wired.network }
+    - { src: networkd-wait-online-any.conf, dest: /etc/systemd/system/systemd-networkd-wait-online.service.d/homelab.conf }
+    - { src: resolved-homelab.conf, dest: /etc/systemd/resolved.conf.d/homelab.conf }
+  register: node_base_networkd_config
+
+- name: Switch over
+  when: not node_base_networkd_file.stat.exists
+  block:
+    - name: Keep the installer's network config as interfaces.installer
+      ansible.builtin.copy:
+        src: /etc/network/interfaces
+        dest: /etc/network/interfaces.installer
+        remote_src: true
+        force: false
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install the fallback script
+      ansible.builtin.copy:
+        src: network-fallback.sh
+        dest: /usr/local/libexec/homelab-network-fallback
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Run the fallback once at the next boot
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/homelab-network-fallback.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by homelab-setup (roles/node_base). Removed once the switch
+          # to systemd-networkd is confirmed.
+          [Unit]
+          Description=Restore the old network setup if systemd-networkd brings up nothing
+          After=systemd-networkd.service networking.service
+          Wants=systemd-networkd.service
+
+          [Service]
+          Type=oneshot
+          TimeoutStartSec=infinity
+          ExecStart=/usr/local/libexec/homelab-network-fallback {{ node_base_fallback_seconds }}
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Enable the fallback
+      ansible.builtin.systemd_service:
+        name: homelab-network-fallback.service
+        enabled: true
+        daemon_reload: true
+
+    - name: Leave only loopback to ifupdown
+      ansible.builtin.copy:
+        dest: /etc/network/interfaces
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by homelab-setup. Wired cards are set up by
+          # systemd-networkd (/etc/systemd/network/20-homelab-wired.network).
+          # The installer's original file is interfaces.installer.
+          auto lo
+          iface lo inet loopback
+
+    - name: Turn on systemd-networkd at boot
+      ansible.builtin.systemd_service:
+        name: systemd-networkd.service
+        enabled: true
+
+    # Last, because installing systemd-resolved points /etc/resolv.conf at
+    # it, and it only gets DNS servers once systemd-networkd runs: until the
+    # reboot just below, this node can't look names up.
+    - name: Install systemd-resolved for DNS from DHCP
+      ansible.builtin.apt:
+        name: systemd-resolved
+        state: present
+        install_recommends: false
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Turn on systemd-resolved at boot
+      ansible.builtin.systemd_service:
+        name: systemd-resolved.service
+        enabled: true
+
+    - name: Reboot onto the new network setup
+      ansible.builtin.reboot:
+        msg: Switching networking to systemd-networkd (homelab-setup)
+        reboot_timeout: "{{ node_base_reboot_timeout }}"
+      when: node_base_reboot | bool
+
+    - name: Check whether the fallback had to put the old setup back
+      ansible.builtin.stat:
+        path: /var/lib/homelab/network-fallback-used
+      register: node_base_fallback_marker
+      when: node_base_reboot | bool
+
+    - name: Stop if it did
+      ansible.builtin.fail:
+        msg: >-
+          After the reboot systemd-networkd didn't bring up a network, so the
+          node went back to its old setup and is reachable again. Check
+          'networkctl' and 'journalctl -u systemd-networkd' on it. Nothing else
+          was changed; delete /var/lib/homelab/network-fallback-used and
+          /etc/systemd/network/20-homelab-wired.network to try again.
+      when:
+        - node_base_reboot | bool
+        - node_base_fallback_marker.stat.exists
+
+    # The card may have a different name now; that's the point of the switch.
+    - name: Look at the network again after the reboot
+      ansible.builtin.setup:
+        gather_subset: [network]
+      when: node_base_reboot | bool
+
+    - name: Confirm systemd-networkd manages the card with the default route
+      ansible.builtin.command: networkctl status {{ ansible_facts['default_ipv4']['interface'] }}
+      register: node_base_networkctl
+      changed_when: false
+      failed_when: node_base_networkctl.rc != 0 or 'configured' not in node_base_networkctl.stdout
+      when: node_base_reboot | bool
+
+    - name: Remove the fallback now the switch worked
+      ansible.builtin.systemd_service:
+        name: homelab-network-fallback.service
+        enabled: false
+      when: node_base_reboot | bool
+
+    - name: Delete the fallback unit
+      ansible.builtin.file:
+        path: /etc/systemd/system/homelab-network-fallback.service
+        state: absent
+      when: node_base_reboot | bool
+      notify: Reload systemd

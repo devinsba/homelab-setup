@@ -1,0 +1,37 @@
+---
+- name: Create the local libexec directory
+  ansible.builtin.file:
+    path: /usr/local/libexec
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the console status script
+  ansible.builtin.copy:
+    src: "{{ node_base_installer_files }}/console-status.sh"
+    dest: /usr/local/libexec/homelab-console-status
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the console status units
+  ansible.builtin.copy:
+    src: "{{ node_base_installer_files }}/{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: console-status.service, dest: homelab-console-status.service }
+    - { src: console-status.timer, dest: homelab-console-status.timer }
+  notify: Reload systemd
+
+- name: Apply unit changes before starting the timer
+  ansible.builtin.meta: flush_handlers
+
+- name: Refresh the console status every minute
+  ansible.builtin.systemd_service:
+    name: homelab-console-status.timer
+    enabled: true
+    state: started

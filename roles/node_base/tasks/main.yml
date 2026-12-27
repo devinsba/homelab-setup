@@ -1,0 +1,34 @@
+---
+- name: Check this is a Debian node
+  ansible.builtin.assert:
+    that: ansible_facts['os_family'] == 'Debian'
+    fail_msg: node_base is for nodes installed from this repo's Debian USB image.
+    quiet: true
+
+- name: Find out whether the node booted with UEFI
+  ansible.builtin.stat:
+    path: /sys/firmware/efi
+  register: node_base_efi
+
+- name: Network card firmware
+  ansible.builtin.include_tasks: firmware.yml
+  when: node_base_firmware_packages | length > 0
+
+- name: Signed boot loader for Secure Boot
+  ansible.builtin.include_tasks: secure_boot.yml
+  when:
+    - node_base_secure_boot | bool
+    - node_base_efi.stat.exists
+
+- name: Network status on the console login screen
+  ansible.builtin.include_tasks: console_status.yml
+  when: node_base_console_status | bool
+
+- name: Bonjour on whatever the network cards are called
+  ansible.builtin.include_tasks: avahi.yml
+  when: node_base_avahi_fix | bool
+
+# Last, because it can reboot the node.
+- name: DHCP on every wired card
+  ansible.builtin.include_tasks: network.yml
+  when: node_base_network | bool

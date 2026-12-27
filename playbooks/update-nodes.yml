@@ -1,0 +1,18 @@
+---
+# Brings nodes installed from an older USB image up to what the current
+# installer sets up, without a reinstall: the signed boot loader (so Secure
+# Boot can be on), DHCP on every wired card, network card firmware, the
+# Bonjour interface fix and the console status. Safe to run again; a node
+# that's already up to date is left alone.
+#
+#   ansible-playbook playbooks/update-nodes.yml
+#   ansible-playbook playbooks/update-nodes.yml --limit node-0e1f22
+#
+# A node whose networking gets switched over is rebooted, one node at a
+# time, so the k3s servers keep their quorum.
+- name: Bring installed nodes up to the installer's current setup
+  hosts: k3s_cluster
+  become: true
+  serial: 1
+  roles:
+    - role: node_base
