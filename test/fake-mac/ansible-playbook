@@ -1,0 +1,20 @@
+#!/bin/sh
+case $1 in --version) exec "$REAL_ANSIBLE-playbook" "$@" ;; esac
+echo "ansible-playbook $* (in $(pwd))" >> "$FAKE/log"
+[ "${PLAY_RC:-0}" = 0 ] || exit "$PLAY_RC"
+cat > kubeconfig <<'K'
+apiVersion: v1
+clusters:
+- cluster:
+    server: https://homelab-k3s.local:6443
+  name: homelab
+contexts:
+- context:
+    cluster: homelab
+    user: homelab
+  name: homelab
+current-context: homelab
+kind: Config
+users:
+- name: homelab
+K

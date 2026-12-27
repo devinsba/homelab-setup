@@ -1,0 +1,5 @@
+#!/bin/sh
+echo "ssh-keyscan $*" >> "$FAKE/log"
+for a; do host=$a; done
+echo "# $host:22 SSH-2.0-OpenSSH_10.0p2 Debian-7" >&2
+echo "$host $(cut -d' ' -f1,2 "$FAKE/hostkey.pub")"

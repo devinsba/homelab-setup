@@ -1,0 +1,4 @@
+#!/bin/sh
+echo "curl $*" >> "$FAKE/log"
+for a; do url=$a; done
+case $url in *.keys) cat "$FAKE/github.keys" ;; *) exit 22 ;; esac

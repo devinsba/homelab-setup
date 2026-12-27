@@ -1,0 +1,3 @@
+Stand-ins for the Mac programs setup.zsh calls, used by ../setup-test.sh to
+run it on Linux. FAKE must point at a scratch directory; every call is logged
+to $FAKE/log. Real ansible-inventory and ssh-keygen are used as they are.

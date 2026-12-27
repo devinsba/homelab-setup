@@ -3,6 +3,44 @@
 Ansible for standing up the homelab: a highly available [k3s](https://k3s.io)
 cluster that the rest of the self-hosted software factory runs on.
 
+## Start here: `./setup.zsh`
+
+On your Mac, from the repo folder:
+
+```sh
+./setup.zsh
+```
+
+It walks you through everything, from a bare Mac to `kubectl get nodes`
+answering, one step at a time, and uses the scripts in `installer/` and the
+playbooks below for the real work:
+
+| # | Step | What it does |
+|---|---|---|
+| 1 | `tools` | Checks for Docker, Ansible, the 1Password CLI and kubectl, and offers to install what's missing with Homebrew. Checks your SSH key is on GitHub, since that's the key the nodes accept. |
+| 2 | `image` | Builds the unattended Debian installer (`installer/build-in-docker.zsh`), or tells you when the one you have is older than a settings change. |
+| 3 | `usb` | Writes it to a USB stick (`installer/write-usb.zsh`, which asks you to type the drive's name first). |
+| 4 | `install` | Tells you how to install each machine, and asks how many you're installing. |
+| 5 | `nodes` | Finds them on your network (`installer/discover-nodes.zsh`), asks which are servers, and writes `inventory/homelab/hosts.yml`. On a cluster that's already built, it adds new machines as agents and leaves the servers alone. |
+| 6 | `vip` | Asks for the API's virtual IP, checks nothing answers there, and sets `k3s_api_vip`. |
+| 7 | `op` | Gets the 1Password CLI connected, picks the account if you have several, and checks for (or creates) the `Homelab` vault. |
+| 8 | `reach` | Checks SSH to every node, shows the fingerprints of host keys your Mac hasn't seen (or that changed after a reinstall) and trusts them if you say so, then runs an Ansible ping with sudo. |
+| 9 | `cluster` | Runs `playbooks/site.yml`. |
+| 10 | `kubectl` | Checks `kubectl get nodes` works, then adds the cluster to `~/.kube/config` (backing it up first) or shows the `export KUBECONFIG` line. |
+
+Run it again any time: it shows what's done and carries on from the first
+step that isn't. `./setup.zsh status` only shows the list, and
+`./setup.zsh nodes` (or `./setup.zsh 5`) runs one step, for example to add a
+new machine later. It asks before it installs anything on your Mac, writes a
+drive, changes 1Password, `~/.ssh/known_hosts` or `~/.kube/config`, or runs
+the playbook. Progress it can't check for itself (like "the stick is
+written") is kept in `.setup-state`; delete that file to start the checks
+over.
+
+Step 5 writes your nodes' addresses into `hosts.yml`, which is tracked in
+git; commit it or not, as you like. The rest of this README explains what
+each part does, if you'd rather do it by hand.
+
 ## What you get
 
 - **3 k3s servers** (control plane) running **embedded etcd**, so the cluster
@@ -29,6 +67,7 @@ cluster that the rest of the self-hosted software factory runs on.
 ## Layout
 
 ```
+setup.zsh                         walks you through the whole setup (see above)
 ansible.cfg                       points at inventory/homelab by default
 inventory/homelab/
   hosts.yml                       your nodes (k3s_server and k3s_agent groups)
@@ -274,3 +313,7 @@ If a host firewall is on, open these between nodes (see the
 - **reset.yml** without `--limit` wipes the whole cluster and its data.
 - Validated with `ansible-lint` (production profile) and `--syntax-check`.
   It hasn't been run against real machines yet.
+- `test/setup-test.sh` runs `setup.zsh` on Linux against stand-ins for the
+  Mac programs it calls (`test/fake-mac/`), in a scratch copy of the repo,
+  and checks each step: what it writes, what it refuses, and that saying no
+  changes nothing. It needs zsh, ssh-keygen and ansible-core.

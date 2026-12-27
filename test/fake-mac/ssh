@@ -1,0 +1,23 @@
+#!/bin/sh
+# Answers like ssh with StrictHostKeyChecking=yes. A host is trusted when
+# ~/.ssh/known_hosts has it with $FAKE/hostkey.pub's key; $FAKE/ssh-denied
+# lists hosts that refuse the login.
+echo "ssh $*" >> "$FAKE/log"
+host=
+while [ $# -gt 0 ]; do
+	case $1 in -o|-l|-i) shift ;; -*) ;; *) host=$1; break ;; esac
+	shift
+done
+kh=$HOME/.ssh/known_hosts
+key=$(cut -d' ' -f1,2 "$FAKE/hostkey.pub")
+if grep -qx -- "$host" "$FAKE/ssh-denied" 2>/dev/null; then echo "brian@$host: Permission denied (publickey)." >&2; exit 255; fi
+if [ -f "$kh" ] && grep -qF -- "$host $key" "$kh"; then exit 0; fi
+if [ -f "$kh" ] && grep -q -- "^$host " "$kh"; then
+	echo "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@" >&2
+	echo "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @" >&2
+	echo "Host key verification failed." >&2
+	exit 255
+fi
+echo "No ED25519 host key is known for $host and you have requested strict checking." >&2
+echo "Host key verification failed." >&2
+exit 255
