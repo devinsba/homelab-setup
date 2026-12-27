@@ -1,0 +1,22 @@
+---
+# Adds or updates agent (worker / non-master) nodes only. The servers must
+# already be up (run site.yml once first).
+#
+# Join one new agent:
+#   ansible-playbook playbooks/agent.yml --limit k3s-agent-2
+
+# Runs once even with --limit, so adding a single node still gets the checks
+# and the cluster token.
+- name: Check the inventory and get the cluster token from 1Password
+  hosts: k3s_cluster
+  gather_facts: false
+  roles:
+    - role: preflight
+    - role: k3s_token
+
+- name: Prepare and join agent nodes
+  hosts: k3s_agent
+  become: true
+  roles:
+    - role: prereq
+    - role: k3s_agent

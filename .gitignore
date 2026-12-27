@@ -1,0 +1,6 @@
+# Fetched admin kubeconfig (contains cluster credentials)
+kubeconfig
+*.kubeconfig
+
+# Ansible
+*.retry

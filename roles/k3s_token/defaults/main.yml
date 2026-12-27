@@ -1,0 +1,11 @@
+---
+# Where the cluster token lives in 1Password. The vault must already exist;
+# the item is created on the first run if it isn't there.
+k3s_token_op_vault: Homelab
+k3s_token_op_item: k3s-cluster-token
+k3s_token_op_field: password
+# Account shorthand, sign-in address or ID, for when the 1Password CLI is
+# signed in to more than one account. Empty uses the CLI's default account.
+k3s_token_op_account: ""
+# Length of a newly generated token.
+k3s_token_length: 64

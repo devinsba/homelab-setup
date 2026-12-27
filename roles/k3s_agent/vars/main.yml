@@ -1,0 +1,10 @@
+---
+k3s_agent_server_url: "https://{{ k3s_api_endpoint }}:{{ k3s_api_port }}"
+k3s_agent_config_base:
+  server: "{{ k3s_agent_server_url }}"
+  token: "{{ k3s_token }}"
+  node-label: "{{ k3s_node_labels }}"
+  node-taint: "{{ k3s_node_taints }}"
+k3s_agent_config_node_ip: "{{ {'node-ip': k3s_node_ip} if (k3s_node_ip | default('')) | length > 0 else {} }}"
+k3s_agent_config: >-
+  {{ k3s_agent_config_base | combine(k3s_agent_config_node_ip, k3s_agent_extra_config) }}

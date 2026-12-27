@@ -1,0 +1,49 @@
+---
+- name: Check there is at least one server
+  ansible.builtin.assert:
+    that:
+      - groups['k3s_server'] is defined
+      - groups['k3s_server'] | length > 0
+    fail_msg: The k3s_server group in your inventory is empty.
+    quiet: true
+  run_once: true
+
+- name: Check the server count keeps etcd quorum
+  ansible.builtin.assert:
+    that:
+      - (groups['k3s_server'] | length) is odd
+    fail_msg: >-
+      k3s_server has {{ groups['k3s_server'] | length }} hosts. Use an odd
+      number (1, 3 or 5) so embedded etcd keeps quorum, or set
+      preflight_require_odd_servers=false.
+    quiet: true
+  when: preflight_require_odd_servers | bool
+  run_once: true
+
+- name: Warn when the cluster is not highly available
+  ansible.builtin.debug:
+    msg: >-
+      Only one server is listed, so the control plane is not highly
+      available. Add two more servers to k3s_server for HA.
+  when: groups['k3s_server'] | length == 1
+  run_once: true
+
+- name: Check every host has a real address and user
+  ansible.builtin.assert:
+    that:
+      - hostvars[item]['ansible_host'] | default(item) != 'CHANGE_ME'
+      - hostvars[item]['ansible_user'] | default('') != 'CHANGE_ME'
+    fail_msg: "{{ item }} still has CHANGE_ME for ansible_host or ansible_user in the inventory."
+    quiet: true
+  loop: "{{ groups['k3s_cluster'] | default([]) }}"
+  run_once: true
+
+- name: Check the API virtual IP is set
+  ansible.builtin.assert:
+    that:
+      - k3s_api_vip is defined
+      - k3s_api_vip | string != 'CHANGE_ME'
+      - k3s_api_endpoint | string | length > 0
+    fail_msg: Set k3s_api_vip in inventory/homelab/group_vars/all/main.yml.
+    quiet: true
+  run_once: true

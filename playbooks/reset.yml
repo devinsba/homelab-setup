@@ -1,0 +1,37 @@
+---
+# Uninstalls k3s and deletes all cluster data from the targeted nodes.
+# This cannot be undone. It refuses to run unless you pass confirm_reset=yes:
+#
+#   ansible-playbook playbooks/reset.yml -e confirm_reset=yes
+#   ansible-playbook playbooks/reset.yml -e confirm_reset=yes --limit k3s-agent-1
+
+- name: Uninstall k3s
+  hosts: k3s_cluster
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Refuse to run without confirmation
+      ansible.builtin.assert:
+        that:
+          - (confirm_reset | default('no') | string) == 'yes'
+        fail_msg: "This wipes k3s from {{ ansible_play_hosts | join(', ') }}. Re-run with -e confirm_reset=yes."
+        quiet: true
+      run_once: true
+
+    - name: Run the k3s agent uninstall script
+      ansible.builtin.command: /usr/local/bin/k3s-agent-uninstall.sh
+      args:
+        removes: /usr/local/bin/k3s-agent-uninstall.sh
+
+    - name: Run the k3s server uninstall script
+      ansible.builtin.command: /usr/local/bin/k3s-uninstall.sh
+      args:
+        removes: /usr/local/bin/k3s-uninstall.sh
+
+    - name: Remove files left by this repo
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/rancher/k3s
+        - /usr/local/bin/k3s-install.sh

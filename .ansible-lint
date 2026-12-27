@@ -1,0 +1,9 @@
+---
+profile: production
+exclude_paths:
+  - .git/
+skip_list:
+  # Cluster-wide settings (k3s_*, kube_vip_*) are shared by the preflight,
+  # k3s_server and k3s_agent roles on purpose, so they can't carry a
+  # single role's prefix.
+  - var-naming[no-role-prefix]

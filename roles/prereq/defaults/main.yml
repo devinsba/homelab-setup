@@ -1,0 +1,18 @@
+---
+# Turn swap off. Kubernetes behaves more predictably without it.
+prereq_disable_swap: true
+
+# Kernel modules k3s networking (flannel / containerd) needs.
+prereq_kernel_modules:
+  - overlay
+  - br_netfilter
+
+prereq_sysctl:
+  net.ipv4.ip_forward: 1
+  net.ipv6.conf.all.forwarding: 1
+  net.bridge.bridge-nf-call-iptables: 1
+  net.bridge.bridge-nf-call-ip6tables: 1
+
+prereq_packages:
+  - curl
+  - ca-certificates

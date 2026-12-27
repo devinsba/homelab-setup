@@ -1,0 +1,10 @@
+---
+galaxy_info:
+  author: devinsba
+  description: Checks the inventory is filled in before touching any node.
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: GenericLinux
+      versions: [all]
+dependencies: []

@@ -1,0 +1,3 @@
+---
+# Set to false to allow an even number of servers (not recommended).
+preflight_require_odd_servers: true
