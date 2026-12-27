@@ -14,8 +14,8 @@ ready for the Ansible playbooks in this repo.
 - **Debian stable** (whatever the current amd64 netinst is when you build),
   minimal: no desktop, no "standard system utilities", no recommended packages.
   On top of the base system it adds only `openssh-server`, `sudo`, `python3`
-  (for Ansible), `nftables`, `apparmor`, `systemd-timesyncd` and
-  `unattended-upgrades`.
+  (for Ansible), `nftables`, `apparmor`, `systemd-timesyncd`,
+  `unattended-upgrades` and `avahi-daemon` (for `.local` names).
 - **One user, `brian`**, with your public SSH keys from
   [github.com/devinsba.keys](https://github.com/devinsba.keys) in
   `~/.ssh/authorized_keys` and **passwordless sudo**. No password by default,
@@ -29,6 +29,9 @@ ready for the Ansible playbooks in this repo.
   installed from the same stick never clash, and you can
   match them to your router's DHCP leases. The console login screen shows the
   machine's IP address.
+- **Bonjour name:** each node answers for `node-xxxxxx.local`, so from your
+  Mac `ssh brian@node-xxxxxx.local` works with no DNS setup. Set `MDNS=false`
+  to leave this out.
 - **Network:** DHCP on the first wired interface with a link. Give each machine
   a DHCP reservation in your router, then put those IPs in
   `inventory/homelab/hosts.yml` as each node's `ansible_host`, with
@@ -44,10 +47,11 @@ ready for the Ansible playbooks in this repo.
 - Root and `brian` passwords locked (unless you set a password, below).
 - Inbound firewall (nftables), default drop. Open: SSH (rate-limited), the k3s
   cluster ports (6443 API, 2379-2380 etcd, 10250 kubelet, 8472/udp flannel
-  VXLAN, 51820-51821/udp flannel WireGuard, 5001 embedded registry), ICMP,
-  DHCP replies, and anything from the k3s pod and service networks
-  (10.42.0.0/16, 10.43.0.0/16) or their interfaces. Forwarded traffic (pods,
-  NodePorts, the k3s load balancer) isn't filtered here; k3s manages that.
+  VXLAN, 51820-51821/udp flannel WireGuard, 5001 embedded registry), mDNS
+  (5353/udp, only when `MDNS=true`), ICMP, DHCP replies, and anything from the
+  k3s pod and service networks (10.42.0.0/16, 10.43.0.0/16) or their
+  interfaces. Forwarded traffic (pods, NodePorts, the k3s load balancer) isn't
+  filtered here; k3s manages that.
   Rules are in `files/nftables.conf`; they replace only their own table, and
   stopping `nftables.service` removes only that table, so k3s's rules survive.
 - Kernel settings (`files/sysctl-hardening.conf`): hide kernel pointers and
@@ -59,6 +63,14 @@ ready for the Ansible playbooks in this repo.
   (`files/modprobe-blacklist.conf`: DCCP, RDS, TIPC, CAN, ATM, old amateur
   radio and Novell/AppleTalk stacks, cramfs, freevxfs, jffs2, hfs, hfsplus, udf,
   FireWire).
+- mDNS (`files/avahi-daemon.conf`): answers only for the node's own
+  `.local` name and addresses. No services are advertised (not even SSH), no
+  machine details, no wide-area or reflector mode, and local programs can't
+  publish through it. It only talks on the network card the node was installed
+  through, never on the interfaces k3s creates. If you later move the cable to
+  a different port, change `allow-interfaces` in `/etc/avahi/avahi-daemon.conf`
+  (or reinstall). The server holding the k3s API virtual IP also announces
+  that address under its own name while it holds it.
 - AppArmor installed (Debian enables it by default).
 - Security updates installed automatically by `unattended-upgrades` (Debian's
   default policy: security updates only, no automatic reboots).
@@ -190,8 +202,8 @@ writes. So a NAS or router with SSH doesn't show up. It reads the hostname and
 that file, and changes nothing. It doesn't check or save host keys, because
 every reinstall gives a node a new one.
 
-The image doesn't run mDNS (Bonjour/avahi) on purpose: that would be another
-service listening on every node, and the SSH scan finds them anyway.
+Once you know a node's name, you can also reach it by its Bonjour name, e.g.
+`ssh brian@node-a4b5c6.local` (see `MDNS` in Settings).
 
 ## Settings
 
@@ -212,6 +224,7 @@ are already set. Things you might want to change:
 | `TIMEZONE`, `LOCALE`, `KEYMAP` | `America/New_York`, `en_US.UTF-8`, `us` | |
 | `APT_PROXY` | empty | An apt cache like `http://apt-cache:3142`, to speed up many installs. |
 | `FIREWALL` | `true` | `false` installs without the nftables rules. |
+| `MDNS` | `true` | Bonjour: nodes answer for `node-xxxxxx.local`. `false` leaves out avahi-daemon and keeps 5353/udp closed. |
 | `FINISH` | `poweroff` | Or `reboot`. |
 | `BOOT_TIMEOUT` | `10` | Seconds before the boot menu starts the install. |
 | `DEBIAN_ISO` | empty (download) | Use a Debian amd64 netinst `.iso` you already have. |
@@ -231,7 +244,8 @@ Debian build container or the Debian installer.
 | `templates/isolinux.cfg.in`, `templates/grub.cfg.in` | BIOS and UEFI boot menus: one entry, automated install, after a countdown. |
 | `files/partman-early.sh` | Runs just before partitioning: picks the disk and the EFI or BIOS layout. |
 | `files/late.sh` | Runs at the end of the install: SSH keys, sudo, locks passwords, SSH/kernel/firewall hardening, hostname. |
-| `files/pick-iface.sh` | Picks the network card the hostname comes from. |
+| `files/pick-iface.sh` | Picks the network card the hostname (and mDNS) use. |
+| `files/avahi-daemon.conf` | mDNS settings: the node's own name only. |
 | `build-in-docker.zsh` | Runs `build.sh` in a Debian container, from your Mac. |
 | `write-usb.zsh` | Writes the image to a flash drive on macOS, after asking which one. |
 | `discover-nodes.zsh` | Finds installed nodes on your network (runs on your Mac, not on the nodes). |

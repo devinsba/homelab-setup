@@ -42,6 +42,7 @@ fi
 [[ -z $TARGET_DISK || $TARGET_DISK =~ ^/dev/[A-Za-z0-9/_-]+$ ]] || die "TARGET_DISK must look like /dev/sda"
 [[ $FIREWALL == true || $FIREWALL == false ]] || die "FIREWALL must be true or false"
 [[ $FINISH == poweroff || $FINISH == reboot ]] || die "FINISH must be poweroff or reboot"
+[[ $MDNS == true || $MDNS == false ]] || die "MDNS must be true or false"
 [[ $BOOT_TIMEOUT =~ ^[0-9]+$ && $BOOT_TIMEOUT -ge 1 ]] || die "BOOT_TIMEOUT must be a whole number of seconds, 1 or more"
 for v in LOCALE KEYMAP TIMEZONE MIRROR_HOST MIRROR_DIR APT_PROXY; do
 	[[ ${!v} != *[[:space:]]* ]] || die "$v must not contain spaces"
@@ -126,7 +127,7 @@ render() { # template -> stdout, replacing @@NAME@@ with values
 	text=$(<"$1")
 	local name
 	for name in ADMIN_USER ADMIN_PASSWORD_HASH DOMAIN TIMEZONE LOCALE KEYMAP \
-		MIRROR_HOST MIRROR_DIR APT_PROXY BOOT_TIMEOUT BOOT_TIMEOUT_TENTHS KERNEL_ARGS FINISH_LINE; do
+		MIRROR_HOST MIRROR_DIR APT_PROXY BOOT_TIMEOUT BOOT_TIMEOUT_TENTHS KERNEL_ARGS FINISH_LINE MDNS_PACKAGES; do
 		text=${text//@@$name@@/${!name}}
 	done
 	if [[ $text == *@@*@@* ]]; then
@@ -143,6 +144,8 @@ BOOT_TIMEOUT_TENTHS=$((BOOT_TIMEOUT * 10))
 # shellcheck disable=SC2034
 KERNEL_ARGS="priority=critical"
 # shellcheck disable=SC2034
+if [ "$MDNS" = true ]; then MDNS_PACKAGES=" avahi-daemon"; else MDNS_PACKAGES=""; fi
+# shellcheck disable=SC2034
 if [ "$FINISH" = poweroff ]; then
 	FINISH_LINE="d-i debian-installer/exit/poweroff boolean true"
 else
@@ -157,7 +160,7 @@ render templates/grub.cfg.in > "$WORK/grub.cfg"
 
 cp files/partman-early.sh files/late.sh files/sshd-hardening.conf files/sysctl-hardening.conf \
 	files/modprobe-blacklist.conf files/nftables.conf files/nftables-override.conf \
-	files/pick-iface.sh "$extra/homelab/"
+	files/pick-iface.sh files/avahi-daemon.conf "$extra/homelab/"
 cp "$keys" "$extra/homelab/authorized_keys"
 
 shq() { printf "'%s'" "${1//\'/\'\\\'\'}"; } # single-quote for /bin/sh
@@ -168,6 +171,7 @@ shq() { printf "'%s'" "${1//\'/\'\\\'\'}"; } # single-quote for /bin/sh
 	echo "DOMAIN=$(shq "$DOMAIN")"
 	echo "TARGET_DISK=$(shq "$TARGET_DISK")"
 	echo "FIREWALL=$(shq "$FIREWALL")"
+	echo "MDNS=$(shq "$MDNS")"
 	echo "LOCK_PASSWORD=$(shq "$lock_password")"
 } > "$extra/homelab/settings.env"
 
@@ -179,6 +183,7 @@ git_rev=$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || echo unknown)
 	echo "Base image: $(basename "$base_iso")"
 	echo "Admin user: $ADMIN_USER (keys from ${GITHUB_KEYS_USER:-none}${EXTRA_AUTHORIZED_KEYS_FILE:+ + $EXTRA_AUTHORIZED_KEYS_FILE})"
 	echo "Firewall:   $FIREWALL"
+	echo "mDNS:       $MDNS"
 } > "$extra/homelab/build-info.txt"
 
 # --- Put the preseed into the installer's initrd ------------------------------

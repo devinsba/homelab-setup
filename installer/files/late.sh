@@ -71,7 +71,12 @@ if [ "$FIREWALL" = true ]; then
 	# The ruleset is syntax-checked at build time (the installer's kernel may
 	# lack nf_tables). If it ever fails to load at boot, the service fails and
 	# traffic is not blocked, so SSH still works.
-	install_file 755 "$SRC/nftables.conf" /etc/nftables.conf
+	if [ "$MDNS" = true ]; then
+		cp "$SRC/nftables.conf" "$SRC/nftables.conf.rendered"
+	else
+		grep -v '# mdns$' "$SRC/nftables.conf" > "$SRC/nftables.conf.rendered"
+	fi
+	install_file 755 "$SRC/nftables.conf.rendered" /etc/nftables.conf
 	install_file 644 "$SRC/nftables-override.conf" /etc/systemd/system/nftables.service.d/homelab.conf
 	in-target systemctl enable nftables.service
 	log "nftables firewall enabled"
@@ -88,13 +93,12 @@ fi
 # shellcheck disable=SC1091
 . "$SRC/pick-iface.sh"
 
-if [ -n "$HOSTNAME_PREFIX" ]; then
-	iface=$(linked_iface)
-	if [ -z "$iface" ] || [ ! -r "$NET/$iface/address" ]; then
-		log "WARNING: no network card found; keeping the installer's hostname"
-		iface=
-	fi
+iface=$(linked_iface)
+if [ -z "$iface" ] || [ ! -r "$NET/$iface/address" ]; then
+	log "WARNING: no network card found"
+	iface=
 fi
+
 if [ -n "$HOSTNAME_PREFIX" ] && [ -n "$iface" ]; then
 	mac=$(tr -d ':' < "$NET/$iface/address")
 	suffix=$(echo "$mac" | tail -c 7)
@@ -106,6 +110,27 @@ if [ -n "$HOSTNAME_PREFIX" ] && [ -n "$iface" ]; then
 		printf '127.0.1.1\t%s.%s\t%s\n' "$name" "$DOMAIN" "$name" >> "$T/etc/hosts"
 	fi
 	log "hostname set to $name (from $iface)"
+elif [ -n "$HOSTNAME_PREFIX" ]; then
+	log "keeping the installer's hostname"
+fi
+
+# --- mDNS (Bonjour), so <hostname>.local resolves from a Mac --------------------
+# avahi-daemon answers for this machine's own name and nothing else: no
+# services are advertised, nothing about the machine is published beyond its
+# addresses, and it only talks on the network card picked above, never on
+# the interfaces k3s creates.
+if [ "$MDNS" = true ]; then
+	if [ -n "$iface" ]; then
+		allow="allow-interfaces=$iface"
+	else
+		allow="# allow-interfaces: no network card found at install time"
+	fi
+	sed "s|@@ALLOW_INTERFACES@@|$allow|" "$SRC/avahi-daemon.conf" > "$SRC/avahi-daemon.conf.rendered"
+	install_file 644 "$SRC/avahi-daemon.conf.rendered" /etc/avahi/avahi-daemon.conf
+	# Advertise no services (Debian ships none here, but make sure).
+	rm -f "$T"/etc/avahi/services/*.service
+	in-target systemctl enable avahi-daemon.service
+	log "mDNS enabled on ${iface:-all interfaces but the k3s ones}"
 fi
 
 # Show the IP address on the console login screen, so a monitor is enough to
