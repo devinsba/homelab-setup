@@ -1,0 +1,13 @@
+#!/bin/sh
+# shellcheck disable=SC2086
+echo "kubectl $* KUBECONFIG=${KUBECONFIG:-}" >> "$FAKE/log"
+case "$1 $2" in
+	"get nodes")
+		[ "${KUBE_RC:-0}" = 0 ] || { echo "Unable to connect to the server: dial tcp: lookup homelab-k3s.local: no such host" >&2; exit 1; }
+		echo "NAME          STATUS   ROLES                       AGE   VERSION"
+		echo "node-0e1f22   Ready    control-plane,etcd,master   5m    v1.36.7+k3s1" ;;
+	"config view") cat "${KUBECONFIG%%:*}" ;;
+	"config get-contexts") printf '%s\n' ${KUBE_CONTEXTS:-} ;; # one per word
+	"config use-context") ;;
+	"version --client") echo "Client Version: v1.36.0" ;;
+esac

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Real ansible, except the ping that would log in to the nodes.
+case " $* " in
+	*" ansible.builtin.ping "*) echo "ansible $*" >> "$FAKE/log"; exit "${PING_RC:-0}" ;;
+esac
+exec "$REAL_ANSIBLE" "$@"

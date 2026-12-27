@@ -1,0 +1,5 @@
+#!/bin/sh
+echo "brew $*" >> "$FAKE/log"
+# "Install" kubectl by linking the fake one where setup.zsh will find it.
+if [ "$1" = install ] && [ "$2" = kubectl ]; then ln -sf "$(dirname "$0")/kubectl.real" "$FAKE/brewbin/kubectl"; fi
+exit 0

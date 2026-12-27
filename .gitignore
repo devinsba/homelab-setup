@@ -4,3 +4,7 @@ kubeconfig
 
 # Ansible
 *.retry
+
+# setup.zsh's progress, and the copy of hosts.yml it keeps before rewriting it
+/.setup-state
+/inventory/homelab/hosts.yml.bak

@@ -1,0 +1,6 @@
+#!/bin/sh
+echo "docker $*" >> "$FAKE/log"
+case $1 in
+	--version) echo "Docker version 27.4.0, build bde2b89" ;;
+	info) exit "${DOCKER_DOWN:-0}" ;;
+esac
