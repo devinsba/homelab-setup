@@ -160,7 +160,9 @@ render templates/grub.cfg.in > "$WORK/grub.cfg"
 
 cp files/partman-early.sh files/late.sh files/sshd-hardening.conf files/sysctl-hardening.conf \
 	files/modprobe-blacklist.conf files/nftables.conf files/nftables-override.conf \
-	files/pick-iface.sh files/avahi-daemon.conf "$extra/homelab/"
+	files/pick-iface.sh files/avahi-daemon.conf files/avahi-interfaces.sh files/avahi-interfaces.conf \
+	files/networkd-wired.network files/networkd-wait-online-any.conf files/resolved-homelab.conf \
+	files/console-status.sh files/console-status.service files/console-status.timer "$extra/homelab/"
 cp "$keys" "$extra/homelab/authorized_keys"
 
 shq() { printf "'%s'" "${1//\'/\'\\\'\'}"; } # single-quote for /bin/sh

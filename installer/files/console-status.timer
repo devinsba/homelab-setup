@@ -1,0 +1,10 @@
+# Managed by homelab-setup/installer.
+[Unit]
+Description=Refresh the network status on the console login screen
+
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target
