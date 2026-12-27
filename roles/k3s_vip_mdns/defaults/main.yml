@@ -1,0 +1,15 @@
+---
+# Cluster-wide settings (k3s_api_mdns_name, k3s_api_vip, kube_vip_interface)
+# live in inventory/homelab/group_vars/all/main.yml.
+
+# How often, in seconds, each server checks whether it holds the VIP.
+k3s_vip_mdns_interval: 2
+
+# Open UDP 5353 for mDNS when the node runs the nftables firewall from the
+# Debian USB installer (table "inet homelab"). Nodes without that table are
+# left alone.
+k3s_vip_mdns_open_firewall: true
+
+k3s_vip_mdns_packages:
+  - avahi-daemon
+  - avahi-utils

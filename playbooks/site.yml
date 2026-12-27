@@ -27,6 +27,15 @@
   roles:
     - role: k3s_server
 
+# Avahi plus a small watcher on each server: whichever server holds the
+# kube-vip address advertises k3s_api_mdns_name for it over Bonjour.
+- name: Advertise the API name over Bonjour
+  hosts: k3s_server
+  become: true
+  roles:
+    - role: k3s_vip_mdns
+      when: kube_vip_enabled | bool
+
 - name: Install k3s agents
   hosts: k3s_agent
   become: true

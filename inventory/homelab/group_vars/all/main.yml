@@ -39,9 +39,19 @@ kube_vip_version: v1.2.3
 # an interface with this name.
 kube_vip_interface: ""
 
-# Address servers and agents use to join, and that kubeconfig points at.
+# Address servers and agents use to join.
 k3s_api_endpoint: "{{ k3s_api_vip }}"
 k3s_api_port: 6443
+
+# Bonjour (mDNS) name for the API VIP. Whichever server currently holds the
+# VIP advertises this name, so Macs on the same network can reach the API as
+# https://homelab-k3s.local:6443. It must end in .local. Set to "" to turn it off.
+# Nodes still join by k3s_api_endpoint, since they don't resolve .local names.
+k3s_api_mdns_name: homelab-k3s.local
+
+# Host the fetched kubeconfig points at: the Bonjour name when it's on,
+# otherwise the API endpoint. Set it to k3s_api_endpoint to use the raw IP.
+k3s_kubeconfig_host: "{{ k3s_api_mdns_name if (kube_vip_enabled | bool and k3s_api_mdns_name | length > 0) else k3s_api_endpoint }}"
 
 # Built-in k3s components to turn off, e.g. [traefik, servicelb].
 # Empty keeps the k3s defaults (Traefik ingress, ServiceLB, local-path

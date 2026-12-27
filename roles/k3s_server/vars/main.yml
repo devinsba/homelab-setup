@@ -2,10 +2,11 @@
 k3s_server_primary: "{{ groups['k3s_server'][0] }}"
 k3s_server_is_primary: "{{ inventory_hostname == k3s_server_primary }}"
 k3s_server_url: "https://{{ k3s_api_endpoint }}:{{ k3s_api_port }}"
+k3s_server_kubeconfig_url: "https://{{ k3s_kubeconfig_host | default(k3s_api_endpoint) }}:{{ k3s_api_port }}"
 
 k3s_server_config_base:
   token: "{{ k3s_token }}"
-  tls-san: "{{ [k3s_api_vip, k3s_api_endpoint] | unique }}"
+  tls-san: "{{ ([k3s_api_vip, k3s_api_endpoint] + ([k3s_api_mdns_name] if k3s_api_mdns_name | default('') | length > 0 else [])) | unique }}"
   node-label: "{{ k3s_node_labels }}"
   node-taint: "{{ k3s_node_taints + (['CriticalAddonsOnly=true:NoExecute'] if k3s_server_taint | bool else []) }}"
   disable: "{{ k3s_disable }}"

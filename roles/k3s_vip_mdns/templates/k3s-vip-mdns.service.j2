@@ -1,0 +1,32 @@
+# Managed by Ansible (homelab-setup).
+[Unit]
+Description=Advertise {{ k3s_api_mdns_name }} for the k3s API VIP over mDNS while this node holds it
+Requires=avahi-daemon.service
+After=avahi-daemon.service network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/libexec/k3s-vip-mdns
+Restart=always
+RestartSec=5
+# Root, but only able to change address flags (CAP_NET_ADMIN), signal
+# avahi-daemon to reload (CAP_KILL) and write /etc/avahi.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_KILL
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/avahi
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
