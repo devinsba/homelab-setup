@@ -75,6 +75,11 @@ ready for the Ansible playbooks in this repo.
   a different port, change `allow-interfaces` in `/etc/avahi/avahi-daemon.conf`
   (or reinstall). The server holding the k3s API virtual IP also announces
   that address under its own name while it holds it.
+- Secure Boot: on UEFI machines the signed shim and GRUB are installed and
+  used, with the shim also at the fallback path `EFI/BOOT/BOOTX64.EFI`, so the
+  node boots with Secure Boot on. Nothing unsigned is added to the boot chain
+  (no custom kernel or modules). The console status shows whether Secure Boot
+  is on.
 - AppArmor installed (Debian enables it by default).
 - Security updates installed automatically by `unattended-upgrades` (Debian's
   default policy: security updates only, no automatic reboots).
@@ -174,12 +179,15 @@ guessing. To force a disk, set `TARGET_DISK=/dev/sda` and rebuild.
 
 Plug a monitor into it. You don't need to log in: above the login prompt it
 shows its hostname, each network card with its link state, MAC and IPv4
-address, whether SSH, the firewall and mDNS are running, and any network card
-firmware errors. It refreshes every minute; press Enter to redraw it.
+address, whether Secure Boot is on, whether SSH, the firewall and mDNS are
+running, and any network card firmware errors. It refreshes every minute; press Enter to redraw it.
 
-- **No login prompt at all,** or "No bootable device": the installed system
-  didn't boot. Check the firmware's boot list for the "debian" entry and,
-  on Dell OptiPlex models, that SATA Operation is set to AHCI rather than RAID.
+- **No login prompt at all,** "No bootable device", or a Secure Boot
+  violation: the installed system didn't boot. Images built before the Secure
+  Boot fix put an unsigned boot loader on the disk, which Secure Boot
+  firmware refuses; reinstall from a new image (or turn Secure Boot off).
+  Otherwise check the firmware's boot list for the "debian" entry and, on
+  Dell OptiPlex models, that SATA Operation is set to AHCI rather than RAID.
 - **A card shows `up` but "no IPv4 address":** DHCP isn't answering on it.
 - **All cards `down`:** the cable, or a card that needs firmware (look for the
   firmware line).

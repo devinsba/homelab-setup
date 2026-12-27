@@ -114,6 +114,35 @@ elif [ -n "$HOSTNAME_PREFIX" ]; then
 	log "keeping the installer's hostname"
 fi
 
+# --- Secure Boot: signed boot chain on UEFI machines ---------------------------
+# The signed GRUB, the shim that Secure Boot firmware trusts, and efibootmgr
+# (which writes the firmware's boot entry) only come in as recommended
+# packages, and this image installs none of those. Without them the
+# installer puts an unsigned GRUB on the disk: it boots with Secure Boot off,
+# but firmware with Secure Boot on refuses it. So install them, then reinstall
+# the boot loader through the shim, also at the fallback path
+# EFI/BOOT/BOOTX64.EFI that firmware tries when it has no boot entry.
+EFI_FW=${EFI_FW_DIR:-/sys/firmware/efi}
+if [ -d "$EFI_FW" ]; then
+	if in-target sh -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends shim-signed grub-efi-amd64-signed efibootmgr'; then
+		in-target sh -c 'echo "grub-efi-amd64 grub2/force_efi_extra_removable boolean true" | debconf-set-selections'
+		gi="in-target grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=debian --uefi-secure-boot"
+		# --force-extra-removable is a Debian addition; if this grub-install
+		# doesn't know it, the debconf setting above still has the package
+		# scripts keep the fallback copy.
+		if { $gi --force-extra-removable || $gi; } && in-target update-grub; then
+			for f in EFI/debian/shimx64.efi EFI/debian/grubx64.efi EFI/BOOT/BOOTX64.EFI; do
+				[ -f "$T/boot/efi/$f" ] || log "WARNING: $f missing on the EFI partition"
+			done
+			log "boot loader: signed shim and GRUB installed (Secure Boot ready)"
+		else
+			log "WARNING: reinstalling GRUB through the shim failed; Secure Boot may refuse to boot"
+		fi
+	else
+		log "WARNING: could not install the signed boot loader; turn Secure Boot off to boot"
+	fi
+fi
+
 # --- Networking: DHCP on every wired card -----------------------------------------
 # The installer configures only the card it used, under the name that card had
 # in the installer (in /etc/network/interfaces). If the installed system names

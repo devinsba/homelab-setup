@@ -19,6 +19,13 @@ tmp=$OUT.tmp
 		addr=$(ip -o -4 addr show dev "$ifn" 2>/dev/null | awk '{ print $4 }' | tr '\n' ' ')
 		printf '  %-10s %-5s %s  %s\n' "$ifn" "$state" "$mac" "${addr:-no IPv4 address}"
 	done
+	sb="not UEFI"
+	if [ -d /sys/firmware/efi ]; then
+		sb=off
+		v=$(od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d0-aa0d-00a0c90cff8c 2>/dev/null | awk '{ print $NF }')
+		[ "$v" = 1 ] && sb=on
+	fi
+	printf '  secure boot: %s\n' "$sb"
 	printf '  ssh: %s  firewall: %s  mdns: %s\n' \
 		"$(systemctl is-active ssh 2>/dev/null)" \
 		"$(systemctl is-active nftables 2>/dev/null)" \
