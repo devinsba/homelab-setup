@@ -101,10 +101,26 @@ remove a key on GitHub, rebuild the image.
 
 Any stick of 1 GB or more. Everything on it is erased.
 
-**macOS:**
+**macOS:** plug in the stick and run
 
 ```sh
-diskutil list                         # find the stick, e.g. /dev/disk4
+cd installer
+./write-usb.sh            # writes the newest image in out/; or give a .iso path
+```
+
+It checks the image against its `.sha512`, lists only external, writable
+drives (never your Mac's own disk or the one it booted from), asks you to pick
+one by number, shows what's on it, and writes only after you type the drive's
+name (e.g. `disk4`) back. sudo asks for your Mac password for the write. Then
+it reads the drive back to check it matches the image (`--no-verify` skips
+that) and ejects it. If macOS pops up "The disk you inserted was not
+readable" during the write, click Ignore; that's normal for an installer
+stick.
+
+**macOS by hand**, if you'd rather:
+
+```sh
+diskutil list external        # find the stick, e.g. /dev/disk4
 diskutil unmountDisk /dev/disk4
 sudo dd if=out/homelab-debian-*-netinst.iso of=/dev/rdisk4 bs=4m
 diskutil eject /dev/disk4
@@ -210,6 +226,7 @@ are already set. Things you might want to change:
 | `files/partman-early.sh` | Runs just before partitioning: picks the disk and the EFI or BIOS layout. |
 | `files/late.sh` | Runs at the end of the install: SSH keys, sudo, locks passwords, SSH/kernel/firewall hardening, hostname. |
 | `files/pick-iface.sh` | Picks the network card the hostname comes from. |
+| `write-usb.sh` | Writes the image to a flash drive on macOS, after asking which one. |
 | `discover-nodes.sh` | Finds installed nodes on your network (runs on your Mac, not on the nodes). |
 | `test/` | Smoke tests (see below). |
 
