@@ -1,0 +1,32 @@
+#!/bin/bash
+# Four external drives: disk4 a 32 GB stick, disk5 a read-only SD card,
+# disk6 a 2 TB SSD, disk7 the external disk the Mac booted from.
+echo "diskutil $*" >> "$FAKE/log"
+info() { # id name bytes location read-only
+	cat <<EOT
+   Device Identifier:         $1
+   Device Node:               /dev/$1
+   Whole:                     Yes
+   Part of Whole:             $1
+   Device / Media Name:       $2
+
+   Protocol:                  USB
+   Disk Size:                 $(($3/1000000000)).0 GB ($3 Bytes) (exactly $(($3/512)) 512-Byte-Units)
+   Media Read-Only:           $5
+   Device Location:           $4
+   Removable Media:           Removable
+EOT
+}
+case "$1 ${2:-} ${3:-}" in
+	"list external physical")
+		[ -n "${NODRIVES:-}" ] && exit 0
+		printf '/dev/disk4 (external, physical):\n   #: TYPE NAME SIZE IDENTIFIER\n   0: FDisk_partition_scheme *32.0 GB disk4\n\n/dev/disk5 (external, physical):\n\n/dev/disk6 (external, physical):\n\n/dev/disk7 (external, physical):\n' ;;
+	"info / ") printf '   Device Identifier:         disk7s1\n   Part of Whole:             disk7\n' ;;
+	"info /dev/disk4 ") info disk4 "SanDisk 3.2Gen1: Ultra" 32000000000 External No ;;
+	"info /dev/disk5 ") info disk5 "SD Card Reader" 16000000000 External Yes ;;
+	"info /dev/disk6 ") info disk6 "Samsung T7" 2000000000000 External No ;;
+	"info /dev/disk7 ") info disk7 "Boot SSD" 1000000000000 External No ;;
+	"list /dev/disk"*) d=${2#/dev/}; printf '/dev/%s (external, physical):\n   #:  TYPE NAME   SIZE   IDENTIFIER\n   0:  FDisk_partition_scheme  *32.0 GB  %s\n   1:  Windows_FAT_32 STICK  32.0 GB  %ss1\n' "$d" "$d" "$d" ;;
+	unmountDisk*|eject*) echo ok ;;
+	*) echo "unexpected: diskutil $*" >&2; exit 1 ;;
+esac

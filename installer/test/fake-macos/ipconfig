@@ -1,0 +1,5 @@
+#!/bin/sh
+case "$1" in
+	getifaddr) echo "${FAKE_MY_IP:?}" ;;
+	getoption) [ "$3" = subnet_mask ] && echo "${FAKE_MASK:-255.255.255.0}" ;;
+esac

@@ -69,7 +69,7 @@ Docker is the only requirement (works on macOS and Linux):
 
 ```sh
 cd installer
-./build-in-docker.sh
+./build-in-docker.zsh
 ```
 
 Or natively on Debian/Ubuntu:
@@ -105,7 +105,7 @@ Any stick of 1 GB or more. Everything on it is erased.
 
 ```sh
 cd installer
-./write-usb.sh            # writes the newest image in out/; or give a .iso path
+./write-usb.zsh            # writes the newest image in out/; or give a .iso path
 ```
 
 It checks the image against its `.sha512`, lists only external, writable
@@ -161,7 +161,7 @@ Once a machine has been installed and powered back on, run this on your Mac
 
 ```sh
 cd installer
-./discover-nodes.sh            # or: ./discover-nodes.sh --yaml
+./discover-nodes.zsh            # or: ./discover-nodes.zsh --yaml
 ```
 
 It needs nothing beyond what macOS ships with, and your SSH key loaded (as
@@ -197,7 +197,7 @@ service listening on every node, and the SSH scan finds them anyway.
 
 Defaults are in [`config.env`](config.env). To change one, either create
 `installer/config.local.env` (git-ignored) with the lines you want to override,
-or set it when you build, e.g. `HOSTNAME_PREFIX=k3s ./build-in-docker.sh`.
+or set it when you build, e.g. `HOSTNAME_PREFIX=k3s ./build-in-docker.zsh`.
 
 Nothing needs filling in: the user (`brian`) and GitHub account (`devinsba`)
 are already set. Things you might want to change:
@@ -218,6 +218,12 @@ are already set. Things you might want to change:
 
 ## How it works
 
+The scripts you run on your Mac (`build-in-docker.zsh`, `write-usb.zsh`,
+`discover-nodes.zsh`) are zsh, the macOS default shell. `build.sh` and
+everything under `files/` stay bash or POSIX sh, because they run inside the
+Debian build container or the Debian installer.
+
+
 | File | Role |
 |---|---|
 | `build.sh` | Fetches keys and the Debian image, fills in the templates, appends them to the installer's initrd, writes the new ISO with `xorriso -boot_image any replay` so BIOS, UEFI and USB booting carry over. |
@@ -226,8 +232,9 @@ are already set. Things you might want to change:
 | `files/partman-early.sh` | Runs just before partitioning: picks the disk and the EFI or BIOS layout. |
 | `files/late.sh` | Runs at the end of the install: SSH keys, sudo, locks passwords, SSH/kernel/firewall hardening, hostname. |
 | `files/pick-iface.sh` | Picks the network card the hostname comes from. |
-| `write-usb.sh` | Writes the image to a flash drive on macOS, after asking which one. |
-| `discover-nodes.sh` | Finds installed nodes on your network (runs on your Mac, not on the nodes). |
+| `build-in-docker.zsh` | Runs `build.sh` in a Debian container, from your Mac. |
+| `write-usb.zsh` | Writes the image to a flash drive on macOS, after asking which one. |
+| `discover-nodes.zsh` | Finds installed nodes on your network (runs on your Mac, not on the nodes). |
 | `test/` | Smoke tests (see below). |
 
 The installed machine keeps a note of how it was built in
@@ -241,7 +248,9 @@ installer. `test/qemu-smoke.sh` boots `build.sh`'s output from it as a USB
 stick in QEMU, in BIOS and in UEFI mode, next to an NVMe disk, a virtio disk
 and a too-small disk, and checks that the boot menu passes the right options,
 the answers file and scripts are in place, and the disk picker chooses the
-right disk and never the stick. `test/pick-iface-test.sh` checks which network card
+right disk and never the stick. `test/write-usb-test.sh` runs `write-usb.zsh` on Linux against stand-ins
+for `diskutil`, `dd` and `sudo` (in `test/fake-macos/`) and fake drives.
+`test/pick-iface-test.sh` checks which network card
 the hostname comes from, against fake network setups (one card linked, two
 linked, bridges and VPNs, nothing linked). These don't need Debian's servers
 and don't run a real install.

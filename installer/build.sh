@@ -4,7 +4,7 @@
 #   ./build.sh            -> out/homelab-debian-<version>-amd64.iso
 #
 # Needs: bash, curl, xorriso, cpio, gzip, openssl, and sha512sum or shasum.
-# On macOS or anywhere without those, use ./build-in-docker.sh instead.
+# On macOS or anywhere without those, use ./build-in-docker.zsh instead.
 # See README.md for what the image does and how to write it to a USB stick.
 set -euo pipefail
 shopt -u patsub_replacement 2>/dev/null || true # bash 5.2: keep '&' literal in ${x//a/b}
@@ -25,7 +25,7 @@ env_overrides=$(export -p)
 eval "$env_overrides"
 
 for tool in curl xorriso cpio gzip openssl; do
-	command -v "$tool" >/dev/null || die "$tool is not installed (or run ./build-in-docker.sh)"
+	command -v "$tool" >/dev/null || die "$tool is not installed (or run ./build-in-docker.zsh)"
 done
 if command -v sha512sum >/dev/null; then
 	sha512() { sha512sum "$@"; }
