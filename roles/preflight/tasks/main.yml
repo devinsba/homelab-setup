@@ -47,3 +47,14 @@
     fail_msg: Set k3s_api_vip in inventory/homelab/group_vars/all/main.yml.
     quiet: true
   run_once: true
+
+- name: Check the Bonjour name is a .local name
+  ansible.builtin.assert:
+    that:
+      - k3s_api_mdns_name is match('^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\\.local$')
+    fail_msg: >-
+      k3s_api_mdns_name is "{{ k3s_api_mdns_name }}". Use a single label
+      followed by .local, like k3s.local, or "" to turn it off.
+    quiet: true
+  when: k3s_api_mdns_name | default('') | length > 0
+  run_once: true

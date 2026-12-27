@@ -1,0 +1,50 @@
+#!/bin/sh
+# Managed by Ansible (homelab-setup).
+#
+# Publishes {{ k3s_api_mdns_name }} -> {{ k3s_api_vip }} over mDNS, but only
+# while this node holds the kube-vip address. kube-vip moves the VIP between
+# servers; whichever server has it advertises the name, and the others stay
+# quiet, so the name always points at a server that can answer.
+set -u
+
+VIP='{{ k3s_api_vip }}'
+NAME='{{ k3s_api_mdns_name }}'
+INTERVAL='{{ k3s_vip_mdns_interval }}'
+
+pid=""
+
+stop_publishing() {
+	if [ -n "$pid" ]; then
+		kill "$pid" 2>/dev/null
+		wait "$pid" 2>/dev/null
+		pid=""
+	fi
+}
+
+trap 'stop_publishing; exit 0' TERM INT
+
+holds_vip() {
+	ip -o addr show 2>/dev/null | grep -qF " inet $VIP/"
+}
+
+held=no
+while :; do
+	if holds_vip; then
+		[ "$held" = yes ] || echo "this node holds $VIP, advertising $NAME"
+		held=yes
+		if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+			# -R: don't also publish the reverse (PTR) record, which belongs
+			# to whichever node owns the address's own hostname.
+			avahi-publish --address --no-reverse "$NAME" "$VIP" &
+			pid=$!
+		fi
+	else
+		if [ "$held" = yes ]; then
+			echo "$VIP moved to another server, no longer advertising $NAME"
+		fi
+		held=no
+		stop_publishing
+	fi
+	sleep "$INTERVAL" &
+	wait $! 2>/dev/null
+done

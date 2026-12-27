@@ -1,0 +1,105 @@
+---
+- name: Advertise the API name
+  when: k3s_api_mdns_name | length > 0
+  block:
+    - name: Install Avahi
+      ansible.builtin.apt:
+        name: "{{ k3s_vip_mdns_packages }}"
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Work out which interface to advertise on
+      ansible.builtin.set_fact:
+        k3s_vip_mdns_interface: >-
+          {{ kube_vip_interface if kube_vip_interface | length > 0
+             else k3s_server_vip_interface | default(ansible_facts['default_ipv4']['interface']) }}
+
+    # Keep Avahi off the flannel, CNI and pod veth interfaces k3s creates.
+    - name: Limit Avahi to the interface that carries the VIP
+      ansible.builtin.lineinfile:
+        path: /etc/avahi/avahi-daemon.conf
+        regexp: '^#?\s*allow-interfaces\s*='
+        line: "allow-interfaces={{ k3s_vip_mdns_interface }}"
+        insertafter: '^\[server\]'
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart avahi-daemon
+
+    - name: Make sure avahi-daemon is enabled and running
+      ansible.builtin.systemd_service:
+        name: avahi-daemon
+        state: started
+        enabled: true
+
+    - name: Create the local libexec directory
+      ansible.builtin.file:
+        path: /usr/local/libexec
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the VIP watcher script
+      ansible.builtin.template:
+        src: k3s-vip-mdns.sh.j2
+        dest: /usr/local/libexec/k3s-vip-mdns
+        owner: root
+        group: root
+        mode: "0755"
+      notify: Restart k3s-vip-mdns
+
+    - name: Install the VIP watcher service
+      ansible.builtin.template:
+        src: k3s-vip-mdns.service.j2
+        dest: /etc/systemd/system/k3s-vip-mdns.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart k3s-vip-mdns
+
+    - name: Install the mDNS firewall opener
+      ansible.builtin.template:
+        src: k3s-vip-mdns-firewall.service.j2
+        dest: /etc/systemd/system/k3s-vip-mdns-firewall.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart k3s-vip-mdns-firewall
+      when: k3s_vip_mdns_open_firewall | bool
+
+    - name: Enable the mDNS firewall opener
+      ansible.builtin.systemd_service:
+        name: k3s-vip-mdns-firewall
+        state: started
+        enabled: true
+        daemon_reload: true
+      when: k3s_vip_mdns_open_firewall | bool
+
+    - name: Enable the VIP watcher
+      ansible.builtin.systemd_service:
+        name: k3s-vip-mdns
+        state: started
+        enabled: true
+        daemon_reload: true
+
+- name: Stop advertising when the name is turned off
+  when: k3s_api_mdns_name | length == 0
+  block:
+    - name: Stop the VIP watcher and firewall opener
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop: [k3s-vip-mdns, k3s-vip-mdns-firewall]
+      failed_when: false
+
+    - name: Remove the VIP watcher files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/k3s-vip-mdns.service
+        - /etc/systemd/system/k3s-vip-mdns-firewall.service
+        - /usr/local/libexec/k3s-vip-mdns

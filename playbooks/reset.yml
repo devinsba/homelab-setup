@@ -28,10 +28,21 @@
       args:
         removes: /usr/local/bin/k3s-uninstall.sh
 
+    - name: Stop the Bonjour VIP watcher
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop: [k3s-vip-mdns, k3s-vip-mdns-firewall]
+      failed_when: false
+
     - name: Remove files left by this repo
       ansible.builtin.file:
         path: "{{ item }}"
         state: absent
       loop:
+        - /etc/systemd/system/k3s-vip-mdns.service
+        - /etc/systemd/system/k3s-vip-mdns-firewall.service
+        - /usr/local/libexec/k3s-vip-mdns
         - /etc/rancher/k3s
         - /usr/local/bin/k3s-install.sh

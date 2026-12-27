@@ -4,6 +4,7 @@
 # Only role-specific fallbacks are kept here.
 k3s_install_script_url: https://get.k3s.io
 kube_vip_image: ghcr.io/kube-vip/kube-vip
+k3s_api_mdns_name: ""
 k3s_node_labels: []
 k3s_node_taints: []
 

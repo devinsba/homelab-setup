@@ -120,11 +120,11 @@
         src: /etc/rancher/k3s/k3s.yaml
       register: k3s_server_kubeconfig
 
-    - name: Save the kubeconfig locally, pointed at the API endpoint
+    - name: Save the kubeconfig locally, pointed at the API name
       ansible.builtin.copy:
         content: >-
           {{ k3s_server_kubeconfig.content | b64decode
-             | replace('https://127.0.0.1:' ~ k3s_api_port, k3s_server_url)
+             | replace('https://127.0.0.1:' ~ k3s_api_port, k3s_server_kubeconfig_url)
              | regex_replace('(?m)^(\s*-?\s*(name|cluster|user|current-context):\s*)default\s*$', '\g<1>' ~ k3s_cluster_name) }}
         dest: "{{ k3s_kubeconfig_dest }}"
         mode: "0600"
