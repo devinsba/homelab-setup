@@ -15,8 +15,35 @@
           {{ kube_vip_interface if kube_vip_interface | length > 0
              else k3s_server_vip_interface | default(ansible_facts['default_ipv4']['interface']) }}
 
-    # Keep Avahi off the flannel, CNI and pod veth interfaces k3s creates.
+    - name: Read the Avahi config
+      ansible.builtin.slurp:
+        src: /etc/avahi/avahi-daemon.conf
+      register: k3s_vip_mdns_avahi_conf
+
+    # The Debian USB installer writes its own locked-down Avahi config
+    # (one interface, no published services). Leave it as it is, and only
+    # check that it listens on the interface the VIP lives on.
+    - name: Check the installer's Avahi config covers the VIP interface
+      vars:
+        k3s_vip_mdns_conf_text: "{{ k3s_vip_mdns_avahi_conf.content | b64decode }}"
+        k3s_vip_mdns_allowed: >-
+          {{ (k3s_vip_mdns_conf_text | regex_findall('(?m)^allow-interfaces\s*=\s*(.*)$') | first | default(''))
+             | split(',') | map('trim') | reject('equalto', '') | list }}
+      ansible.builtin.assert:
+        that:
+          - k3s_vip_mdns_allowed | length == 0 or k3s_vip_mdns_interface in k3s_vip_mdns_allowed
+        fail_msg: >-
+          Avahi on {{ inventory_hostname }} only listens on
+          {{ k3s_vip_mdns_allowed | join(', ') }}, but the VIP is on
+          {{ k3s_vip_mdns_interface }}. Set kube_vip_interface to match, or
+          add it to allow-interfaces in /etc/avahi/avahi-daemon.conf.
+        quiet: true
+      when: "'Managed by homelab-setup/installer' in k3s_vip_mdns_conf_text"
+
+    # Otherwise keep Avahi off the flannel, CNI and pod veth interfaces k3s
+    # creates.
     - name: Limit Avahi to the interface that carries the VIP
+      when: "'Managed by homelab-setup/installer' not in (k3s_vip_mdns_avahi_conf.content | b64decode)"
       ansible.builtin.lineinfile:
         path: /etc/avahi/avahi-daemon.conf
         regexp: '^#?\s*allow-interfaces\s*='

@@ -1,7 +1,8 @@
 # Managed by Ansible (homelab-setup).
 # Lets mDNS (UDP 5353) through the "inet homelab" nftables table that the
-# Debian USB installer sets up. Adds one rule at runtime and leaves the
-# installer's /etc/nftables.conf untouched. Re-runs whenever nftables
+# Debian USB installer sets up, unless a 5353 rule is already there (the
+# installer adds one when it turns on mDNS). Adds one rule at runtime and
+# leaves the installer's /etc/nftables.conf untouched. Re-runs whenever nftables
 # restarts, and does nothing on nodes without that table.
 [Unit]
 Description=Allow mDNS through the homelab nftables firewall
@@ -12,7 +13,7 @@ ConditionPathExists=/usr/sbin/nft
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/bin/sh -c 'nft list table inet homelab >/dev/null 2>&1 || exit 0; nft list chain inet homelab input | grep -q "k3s-vip-mdns" || nft insert rule inet homelab input udp dport 5353 accept comment \"k3s-vip-mdns\"'
+ExecStart=/bin/sh -c 'nft list table inet homelab >/dev/null 2>&1 || exit 0; nft list chain inet homelab input | grep -q "udp dport 5353" || nft insert rule inet homelab input udp dport 5353 accept comment \"k3s-vip-mdns\"'
 
 [Install]
 WantedBy=multi-user.target nftables.service

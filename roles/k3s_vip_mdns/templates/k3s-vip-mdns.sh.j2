@@ -1,49 +1,83 @@
 #!/bin/sh
 # Managed by Ansible (homelab-setup).
 #
-# Publishes {{ k3s_api_mdns_name }} -> {{ k3s_api_vip }} over mDNS, but only
+# Advertises {{ k3s_api_mdns_name }} -> {{ k3s_api_vip }} over mDNS, but only
 # while this node holds the kube-vip address. kube-vip moves the VIP between
-# servers; whichever server has it advertises the name, and the others stay
+# servers; whichever server has it advertises the name and the others stay
 # quiet, so the name always points at a server that can answer.
+#
+# Two things happen while this node holds the VIP:
+#
+# 1. The VIP is marked "deprecated" (preferred lifetime 0). It still takes
+#    traffic and answers ARP, but Avahi no longer lists it among this node's
+#    own addresses, so <hostname>.local keeps pointing only at the node, and
+#    the node doesn't use the VIP as the source of its own connections.
+# 2. A line for the name goes into /etc/avahi/hosts, which avahi-daemon
+#    publishes itself. That works even when the daemon refuses publishing
+#    by other programs (disable-user-service-publishing=yes).
 set -u
 
 VIP='{{ k3s_api_vip }}'
 NAME='{{ k3s_api_mdns_name }}'
 INTERVAL='{{ k3s_vip_mdns_interval }}'
+HOSTS=/etc/avahi/hosts
+MARK='# k3s-vip-mdns'
 
-pid=""
-
-stop_publishing() {
-	if [ -n "$pid" ]; then
-		kill "$pid" 2>/dev/null
-		wait "$pid" 2>/dev/null
-		pid=""
-	fi
+vip_line() {
+	ip -o -4 addr show to "$VIP" 2>/dev/null | grep -F " inet $VIP/" | head -n 1
 }
 
-trap 'stop_publishing; exit 0' TERM INT
-
-holds_vip() {
-	ip -o addr show 2>/dev/null | grep -qF " inet $VIP/"
+published() {
+	grep -qF "$MARK" "$HOSTS" 2>/dev/null
 }
+
+# Rewrites the hosts file with or without our one line, then has
+# avahi-daemon reload it.
+set_published() {
+	tmp="$HOSTS.k3s-vip-mdns.$$"
+	{
+		grep -vF "$MARK" "$HOSTS" 2>/dev/null
+		if [ "$1" = yes ]; then
+			printf '%s %s %s\n' "$VIP" "$NAME" "$MARK"
+		fi
+		true
+	} > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$HOSTS"
+	avahi-daemon --reload 2>/dev/null || true
+}
+
+cleanup() {
+	published && set_published no
+	exit 0
+}
+trap cleanup TERM INT
+
+# Start clean in case an earlier run was killed while holding the VIP.
+published && set_published no
 
 held=no
 while :; do
-	if holds_vip; then
-		[ "$held" = yes ] || echo "this node holds $VIP, advertising $NAME"
-		held=yes
-		if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
-			# -R: don't also publish the reverse (PTR) record, which belongs
-			# to whichever node owns the address's own hostname.
-			avahi-publish --address --no-reverse "$NAME" "$VIP" &
-			pid=$!
+	line=$(vip_line)
+	if [ -n "$line" ]; then
+		case "$line" in
+		*" deprecated "*) ;;
+		*)
+			dev=$(printf '%s\n' "$line" | awk '{print $2}')
+			cidr=$(printf '%s\n' "$line" | awk '{print $4}')
+			ip addr change "$cidr" dev "$dev" valid_lft forever preferred_lft 0 \
+				|| echo "couldn't mark $VIP deprecated on $dev"
+			;;
+		esac
+		if [ "$held" = no ]; then
+			echo "this node holds $VIP, advertising $NAME"
+			held=yes
 		fi
+		published || set_published yes
 	else
 		if [ "$held" = yes ]; then
 			echo "$VIP moved to another server, no longer advertising $NAME"
+			held=no
 		fi
-		held=no
-		stop_publishing
+		! published || set_published no
 	fi
 	sleep "$INTERVAL" &
 	wait $! 2>/dev/null

@@ -179,10 +179,20 @@ Use names without `/` in them, since the token is read with an
 
 kube-vip moves the API address between servers. On each server, a watcher
 service (`k3s-vip-mdns`) checks every 2 seconds whether that server holds the
-VIP. Only the server holding it runs `avahi-publish` for `k3s.local`, so the
-name always answers from the right machine, and two servers never claim it
-for long. When the VIP moves, the old holder stops advertising and the new
-one starts within a few seconds.
+VIP. Only the server holding it advertises `k3s.local`, so the name always
+answers from the right machine. When the VIP moves, the old holder withdraws
+the name and the new one picks it up within a few seconds.
+
+While a server holds the VIP, the watcher:
+
+- adds a `k3s.local` line to `/etc/avahi/hosts` and reloads Avahi. Avahi
+  publishes that itself, so it works with the installer's Avahi config,
+  which doesn't let other programs publish anything.
+- marks the VIP "deprecated" on the interface. It still takes traffic and
+  answers ARP, but Avahi stops listing it as one of the node's own
+  addresses, so `node-xxxxxx.local` keeps pointing only at the node. It
+  also stops the node from using the VIP as the source of its own outgoing
+  connections.
 
 - `k3s.local` is added to the API certificate (`tls-san`), so `kubectl` and
   browsers accept it.
@@ -190,11 +200,13 @@ one starts within a few seconds.
   `dns-sd -G v4 k3s.local` (Ctrl-C to stop) or `ping k3s.local`.
 - Nodes still join by the VIP address, because Debian doesn't resolve
   `.local` names unless you add `libnss-mdns`.
-- Avahi only listens on the VIP's interface, not on the flannel and pod
-  interfaces k3s creates.
+- On nodes built with the Debian USB installer, its Avahi config is left as
+  it is; the playbook only checks it listens on the VIP's interface. On other
+  nodes the playbook installs Avahi and limits it to that interface, so it
+  stays off the flannel and pod interfaces k3s creates.
 - If a node runs the nftables firewall from the Debian USB installer
-  (table `inet homelab`), a small service adds one rule letting mDNS
-  (UDP 5353) in. It doesn't edit `/etc/nftables.conf`, and it re-adds the
+  (table `inet homelab`) without its own mDNS rule, a small service adds one
+  rule letting mDNS (UDP 5353) in. It doesn't edit `/etc/nftables.conf`, and it re-adds the
   rule whenever nftables restarts. Turn it off with
   `k3s_vip_mdns_open_firewall: false`.
 - mDNS only works on the local network segment. For anything that has to

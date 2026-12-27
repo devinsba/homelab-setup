@@ -9,9 +9,13 @@ Wants=network-online.target
 ExecStart=/usr/local/libexec/k3s-vip-mdns
 Restart=always
 RestartSec=5
-DynamicUser=yes
+# Root, but only able to change address flags (CAP_NET_ADMIN), signal
+# avahi-daemon to reload (CAP_KILL) and write /etc/avahi.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_KILL
+AmbientCapabilities=
 NoNewPrivileges=yes
 ProtectSystem=strict
+ReadWritePaths=/etc/avahi
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
@@ -23,7 +27,6 @@ RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
-CapabilityBoundingSet=
 
 [Install]
 WantedBy=multi-user.target
