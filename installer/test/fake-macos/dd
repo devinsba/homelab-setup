@@ -1,0 +1,21 @@
+#!/bin/sh
+# Maps /dev/rdiskN to $FAKE/dev/rdiskN and macOS "bs=4m" to GNU "bs=4M".
+# CORRUPT=1 flips a byte after writing, to test the read-back check.
+args=""
+for a in "$@"; do
+	case $a in
+		of=/dev/rdisk*) a="of=$FAKE/dev/${a#of=/dev/}" ;;
+		if=/dev/rdisk*) a="if=$FAKE/dev/${a#if=/dev/}" ;;
+		bs=4m) a=bs=4M ;;
+	esac
+	args="$args $a"
+done
+echo "dd$args" >> "$FAKE/log"
+# shellcheck disable=SC2086
+/bin/dd $args conv=notrunc 2>/dev/null || exit $?
+for a in $args; do
+	case $a in
+		of="$FAKE"/dev/*) [ -n "${CORRUPT:-}" ] && printf X | /bin/dd of="${a#of=}" bs=1 seek=100 conv=notrunc 2>/dev/null ;;
+	esac
+done
+exit 0

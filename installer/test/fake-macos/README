@@ -1,0 +1,3 @@
+Stand-ins for macOS commands, used by write-usb-test.sh to run the Mac
+scripts on Linux. FAKE must point at a scratch directory; fake drives are
+files in $FAKE/dev and every call is logged to $FAKE/log.

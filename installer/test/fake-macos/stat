@@ -1,0 +1,4 @@
+#!/bin/sh
+# macOS: stat -f %z FILE
+[ "$1" = -f ] && exec /usr/bin/stat -c %s "$3"
+exec /usr/bin/stat "$@"

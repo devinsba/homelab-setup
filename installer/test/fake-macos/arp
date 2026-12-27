@@ -1,0 +1,6 @@
+#!/bin/sh
+# macOS style: leading zeros dropped, upper case, from the real neighbour table
+m=$(ip neigh show "$2" 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "lladdr") print $(i + 1) }')
+[ -n "$m" ] || exit 1
+short=$(echo "$m" | sed -E 's/(^|:)0([0-9a-f])/\1\2/g' | tr a-f A-F)
+echo "? ($2) at $short on en0 ifscope [ethernet]"
