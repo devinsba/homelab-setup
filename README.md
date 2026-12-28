@@ -76,10 +76,12 @@ inventory/homelab/
   host_vars/k3s-agent-1.yml       example per-node settings
 playbooks/
   site.yml                        whole cluster: servers, then agents
+  update-nodes.yml                bring nodes from an older USB image up to date
   agent.yml                       agent (non-master) nodes only
   reset.yml                       uninstall k3s (destructive, needs confirmation)
 roles/
   preflight/                      stops early if anything is still CHANGE_ME
+  node_base/                      the current installer's setup, for nodes installed earlier
   k3s_token/                      gets the join token from 1Password, creating it on the first run
   prereq/                         packages, kernel modules, sysctl, swap off
   k3s_server/                     server install, kube-vip, kubeconfig fetch
@@ -160,6 +162,41 @@ changed.
 6. The admin kubeconfig is copied to `./kubeconfig` with the Bonjour name
    (or the VIP, if the name is off) as its server address and `homelab` as
    the context name.
+
+## Updating nodes installed from an older USB image
+
+`playbooks/update-nodes.yml` gives a node installed from an older image what
+the current installer sets up, so it doesn't need a reinstall. It uses the
+installer's own files (`installer/files`), so the two stay in step.
+
+- **Secure Boot:** on UEFI machines, installs the signed shim and GRUB and
+  boots through them, also from the fallback path `EFI/BOOT/BOOTX64.EFI`.
+  After this, Secure Boot can be on.
+- **Network:** DHCP on every wired card via systemd-networkd, whatever the
+  card is called. This needs one reboot, which the playbook does, one node at
+  a time. Before it changes anything it checks that the card SSH uses will be
+  covered. After the reboot, if the node has no network within 3 minutes, it
+  puts its old network setup back by itself so you can still reach it, and
+  the playbook stops and says so.
+- **No sleep:** a laptop's lid switch is ignored and suspend and hibernate
+  are turned off, so laptops keep running with the lid closed. Applies
+  straight away, no reboot.
+- Network card firmware (`firmware-realtek`), the Bonjour interface fix and
+  the network status on the console login screen.
+
+```sh
+ansible-playbook playbooks/update-nodes.yml                 # every node
+ansible-playbook playbooks/update-nodes.yml --limit node-0e1f22
+```
+
+A node that's already up to date is left alone, so it's safe to run again.
+`site.yml` runs the same role first, one node at a time. Turn parts off with
+`node_base_secure_boot`, `node_base_network`, `node_base_reboot` or `node_base_no_sleep` (see
+`roles/node_base/defaults/main.yml`).
+
+For a node that only boots with Secure Boot off: leave it off, run the
+playbook for that node, then turn Secure Boot back on in the firmware
+settings.
 
 ## Adding an agent (non-master) node
 

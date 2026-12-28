@@ -22,7 +22,7 @@ tmp=$OUT.tmp
 	sb="not UEFI"
 	if [ -d /sys/firmware/efi ]; then
 		sb=off
-		v=$(od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d0-aa0d-00a0c90cff8c 2>/dev/null | awk '{ print $NF }')
+		v=$(od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | awk '{ print $NF }')
 		[ "$v" = 1 ] && sb=on
 	fi
 	printf '  secure boot: %s\n' "$sb"

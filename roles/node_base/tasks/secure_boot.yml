@@ -1,0 +1,84 @@
+---
+# Older images installed an unsigned GRUB (the signed one only comes in as a
+# recommended package), which Secure Boot firmware refuses. Install the
+# signed shim and GRUB and boot through them, also from the fallback path
+# EFI/BOOT/BOOTX64.EFI that firmware uses when it has no boot entry.
+- name: Install the signed shim and GRUB
+  ansible.builtin.apt:
+    name:
+      - shim-signed
+      - grub-efi-amd64-signed
+      - efibootmgr
+    state: present
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Keep the fallback boot loader copy on GRUB updates
+  ansible.builtin.debconf:
+    name: grub-efi-amd64
+    question: grub2/force_efi_extra_removable
+    vtype: boolean
+    value: "true"
+
+- name: Look at what's on the EFI partition
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    checksum_algorithm: sha256
+    follow: true
+  loop:
+    - /usr/lib/shim/shimx64.efi.signed
+    - /boot/efi/EFI/debian/shimx64.efi
+    - /boot/efi/EFI/BOOT/BOOTX64.EFI
+  register: node_base_efi_files
+
+- name: Boot through the shim
+  when: >-
+    not node_base_efi_files.results[1].stat.exists
+    or not node_base_efi_files.results[2].stat.exists
+    or node_base_efi_files.results[2].stat.checksum != node_base_efi_files.results[0].stat.checksum
+  block:
+    - name: Reinstall GRUB through the shim, with the fallback copy
+      ansible.builtin.command: >-
+        grub-install --target=x86_64-efi --efi-directory=/boot/efi
+        --bootloader-id=debian --uefi-secure-boot --force-extra-removable
+      register: node_base_grub_install
+      changed_when: true
+      failed_when: false
+
+    # --force-extra-removable is a Debian option; without it, write the
+    # fallback copy below instead.
+    - name: Reinstall GRUB through the shim
+      ansible.builtin.command: >-
+        grub-install --target=x86_64-efi --efi-directory=/boot/efi
+        --bootloader-id=debian --uefi-secure-boot
+      changed_when: true
+      when: node_base_grub_install.rc != 0
+
+    - name: Update the GRUB menu
+      ansible.builtin.command: update-grub
+      changed_when: true
+
+    - name: Put the shim and GRUB at the fallback path too
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "/boot/efi/EFI/BOOT/{{ item.dest }}"
+        remote_src: true
+        mode: preserve
+      loop:
+        - { src: /usr/lib/shim/shimx64.efi.signed, dest: BOOTX64.EFI }
+        - { src: /usr/lib/shim/mmx64.efi, dest: mmx64.efi }
+        - { src: /boot/efi/EFI/debian/grubx64.efi, dest: grubx64.efi }
+        - { src: /boot/efi/EFI/debian/grub.cfg, dest: grub.cfg }
+
+- name: Check the boot loader is the signed one
+  ansible.builtin.stat:
+    path: /boot/efi/EFI/BOOT/BOOTX64.EFI
+    checksum_algorithm: sha256
+  register: node_base_bootx64
+
+- name: Stop if the fallback boot loader isn't the signed shim
+  ansible.builtin.assert:
+    that: node_base_bootx64.stat.exists and node_base_bootx64.stat.checksum == node_base_efi_files.results[0].stat.checksum
+    fail_msg: EFI/BOOT/BOOTX64.EFI isn't the signed shim, so Secure Boot would still refuse to boot.
+    quiet: true

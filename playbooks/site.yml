@@ -12,6 +12,16 @@
     - role: preflight
     - role: k3s_token
 
+# Brings nodes from an older USB image up to the current installer's setup
+# (a no-op on up-to-date nodes). One node at a time, because switching a
+# node's networking over reboots it.
+- name: Bring installed nodes up to the installer's current setup
+  hosts: k3s_cluster
+  become: true
+  serial: 1
+  roles:
+    - role: node_base
+
 - name: Prepare every node
   hosts: k3s_cluster
   become: true

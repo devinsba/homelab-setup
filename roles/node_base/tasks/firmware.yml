@@ -1,0 +1,35 @@
+---
+# Only install what apt can find: firmware-realtek lives in Debian's
+# non-free-firmware section, which the installer turns on.
+- name: Update the package list
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Check which firmware packages apt has
+  ansible.builtin.shell: |
+    for p in {{ node_base_firmware_packages | map('quote') | join(' ') }}; do
+      c=$(apt-cache policy "$p")
+      case $c in
+        *"Candidate: (none)"*) ;;
+        *Candidate:*) echo "$p" ;;
+      esac
+    done
+  args:
+    executable: /bin/sh
+  register: node_base_firmware_available
+  changed_when: false
+
+- name: Say which firmware packages apt doesn't have
+  ansible.builtin.debug:
+    msg: >-
+      Skipping {{ node_base_firmware_packages | difference(node_base_firmware_available.stdout_lines) | join(', ') }}:
+      apt can't find it (is non-free-firmware in the apt sources?).
+  when: node_base_firmware_packages | difference(node_base_firmware_available.stdout_lines) | length > 0
+
+- name: Install network card firmware
+  ansible.builtin.apt:
+    name: "{{ node_base_firmware_available.stdout_lines }}"
+    state: present
+    install_recommends: false
+  when: node_base_firmware_available.stdout_lines | length > 0
