@@ -27,6 +27,9 @@ node_base_fallback_seconds: 180
 node_base_firmware_packages:
   - firmware-realtek
 
+# Ignore a laptop's lid switch and turn off suspend and hibernate.
+node_base_no_sleep: true
+
 # Re-check the Bonjour interfaces at every Avahi start, and show network
 # status on the console login screen.
 node_base_avahi_fix: true

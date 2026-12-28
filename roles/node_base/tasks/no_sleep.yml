@@ -1,0 +1,41 @@
+---
+# Laptops in the cluster must keep running with the lid closed, and no node
+# should ever suspend or hibernate.
+- name: Create the logind and sleep config directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/systemd/logind.conf.d
+    - /etc/systemd/sleep.conf.d
+
+- name: Ignore the lid switch and the sleep keys
+  ansible.builtin.copy:
+    src: "{{ node_base_installer_files }}/logind-no-sleep.conf"
+    dest: /etc/systemd/logind.conf.d/homelab-no-sleep.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload logind
+
+- name: Turn off suspend and hibernate
+  ansible.builtin.copy:
+    src: "{{ node_base_installer_files }}/sleep-disabled.conf"
+    dest: /etc/systemd/sleep.conf.d/homelab-no-sleep.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Mask the sleep targets
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    masked: true
+  loop:
+    - sleep.target
+    - suspend.target
+    - hibernate.target
+    - hybrid-sleep.target
+    - suspend-then-hibernate.target

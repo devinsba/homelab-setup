@@ -178,6 +178,9 @@ installer's own files (`installer/files`), so the two stay in step.
   covered. After the reboot, if the node has no network within 3 minutes, it
   puts its old network setup back by itself so you can still reach it, and
   the playbook stops and says so.
+- **No sleep:** a laptop's lid switch is ignored and suspend and hibernate
+  are turned off, so laptops keep running with the lid closed. Applies
+  straight away, no reboot.
 - Network card firmware (`firmware-realtek`), the Bonjour interface fix and
   the network status on the console login screen.
 
@@ -188,7 +191,7 @@ ansible-playbook playbooks/update-nodes.yml --limit node-0e1f22
 
 A node that's already up to date is left alone, so it's safe to run again.
 `site.yml` runs the same role first, one node at a time. Turn parts off with
-`node_base_secure_boot`, `node_base_network` or `node_base_reboot` (see
+`node_base_secure_boot`, `node_base_network`, `node_base_reboot` or `node_base_no_sleep` (see
 `roles/node_base/defaults/main.yml`).
 
 For a node that only boots with Secure Boot off: leave it off, run the

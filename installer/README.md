@@ -30,6 +30,10 @@ ready for the Ansible playbooks in this repo.
   installed from the same stick never clash, and you can
   match them to your router's DHCP leases. The console login screen shows the
   machine's IP address.
+- **Never sleeps:** closing a laptop's lid does nothing (on battery, on
+  power or docked), the sleep and hibernate keys do nothing, and suspend and
+  hibernate are turned off and masked, so old laptops work as nodes. The
+  power button still shuts down cleanly.
 - **Bonjour name:** each node answers for `node-xxxxxx.local`, so from your
   Mac `ssh brian@node-xxxxxx.local` works with no DNS setup. Set `MDNS=false`
   to leave this out.
@@ -281,6 +285,7 @@ Debian build container or the Debian installer.
 | `files/avahi-interfaces.sh` | Points mDNS at the physical network cards at every start. |
 | `files/networkd-wired.network` | DHCP on every wired network card. |
 | `files/console-status.sh` | Network status on the console login screen. |
+| `files/logind-no-sleep.conf`, `files/sleep-disabled.conf` | Lid switch ignored, no suspend or hibernate. |
 | `build-in-docker.zsh` | Runs `build.sh` in a Debian container, from your Mac. |
 | `write-usb.zsh` | Writes the image to a flash drive on macOS, after asking which one. |
 | `discover-nodes.zsh` | Finds installed nodes on your network (runs on your Mac, not on the nodes). |

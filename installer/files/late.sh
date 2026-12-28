@@ -167,6 +167,12 @@ else
 	log "WARNING: could not install systemd-resolved; keeping the installer's network setup"
 fi
 
+# --- Never sleep: laptops keep running with the lid closed ---------------------
+install_file 644 "$SRC/logind-no-sleep.conf" /etc/systemd/logind.conf.d/homelab-no-sleep.conf
+install_file 644 "$SRC/sleep-disabled.conf" /etc/systemd/sleep.conf.d/homelab-no-sleep.conf
+in-target systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+log "sleep: lid switch ignored, suspend and hibernate off"
+
 # --- Console status: network state on the login screen --------------------------
 install_file 755 "$SRC/console-status.sh" /usr/local/libexec/homelab-console-status
 install_file 644 "$SRC/console-status.service" /etc/systemd/system/homelab-console-status.service

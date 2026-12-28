@@ -20,6 +20,10 @@
     - node_base_secure_boot | bool
     - node_base_efi.stat.exists
 
+- name: Never sleep, even with a laptop's lid closed
+  ansible.builtin.include_tasks: no_sleep.yml
+  when: node_base_no_sleep | bool
+
 - name: Network status on the console login screen
   ansible.builtin.include_tasks: console_status.yml
   when: node_base_console_status | bool
