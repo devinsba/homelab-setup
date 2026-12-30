@@ -35,27 +35,27 @@ The k3s agent stays off until Ansible has written
 | `Containerfile` | the image: Bazzite plus `build.sh` |
 | `build.sh` | runs during the build and adds the pieces above |
 | `system_files/` | files copied into the image as they are |
+| `build-iso.sh` | builds an installer ISO from the image, on a Linux machine |
 | `../.github/workflows/bazzite-image.yml` | builds the image and pushes it to GitHub's container registry |
 
 ## Before you start: pick the right Bazzite
 
-The image must be built on the **same Bazzite variant the PC runs now**.
-Rebasing onto another one swaps the desktop (KDE or GNOME) or the graphics
-drivers (NVIDIA or not). On the PC, run:
+Bazzite comes in variants for the graphics card and the desktop, and the image
+here must be built on the one that suits the PC. Set `BASE_IMAGE` near the
+top of `.github/workflows/bazzite-image.yml`:
 
-```sh
-rpm-ostree status
-```
+| PC | `BASE_IMAGE` |
+|---|---|
+| AMD or Intel graphics, KDE (the default) | `ghcr.io/ublue-os/bazzite:stable` |
+| AMD or Intel graphics, GNOME | `ghcr.io/ublue-os/bazzite-gnome:stable` |
+| NVIDIA RTX 20 series or newer, KDE | `ghcr.io/ublue-os/bazzite-nvidia-open:stable` |
+| NVIDIA RTX 20 series or newer, GNOME | `ghcr.io/ublue-os/bazzite-gnome-nvidia-open:stable` |
 
-The line under `●` names the image, for example
-`ostree-image-signed:docker://ghcr.io/ublue-os/bazzite-nvidia-open:stable`.
-Set `BASE_IMAGE` near the top of `.github/workflows/bazzite-image.yml` to that
-image name (the part from `ghcr.io/`). It's `ghcr.io/ublue-os/bazzite:stable`
-(AMD or Intel graphics, KDE) unless you change it.
-
-If the PC doesn't run Bazzite yet, install it from
-[bazzite.gg](https://bazzite.gg) first, choosing the variant for your graphics
-card, then come back here.
+For an older NVIDIA card, or if unsure, the download page on
+[bazzite.gg](https://bazzite.gg) asks about your hardware and names the
+variant. If the PC already runs Bazzite, `rpm-ostree status` shows which one
+(the line under `●`): use that, since switching to another variant swaps the
+desktop or the graphics drivers.
 
 ## 1. Build the image
 
@@ -70,7 +70,8 @@ After that it builds again:
   days stop after a few seconds. This is how the PC keeps getting Bazzite's
   own updates.
 
-Pull requests build the image to check it, without pushing anything. You can
+Pull requests build the image, and the installer ISO from it, to check them,
+without pushing or keeping anything. You can
 also start a build from the repo's Actions tab ("Bazzite image", Run
 workflow).
 
@@ -91,7 +92,90 @@ sudo bootc switch --transport containers-storage localhost/bazzite-k3s:latest
 With a local build the PC doesn't update itself: rebuild and switch again for
 Bazzite or k3s updates.
 
-## 2. Let the PC download it
+## 2. Install it on the PC
+
+There are two ways onto a PC that doesn't run Bazzite yet. Both end with the
+same system, updating from the image on ghcr.io.
+
+- **A. Stock Bazzite, then switch** (what I'd do): install Bazzite from its
+  own installer, then switch it to the homelab image with one command.
+  Bazzite's installer sets up Secure Boot for you, and it's the path Bazzite
+  tests.
+- **B. Your own installer**: an installer USB with the homelab image already
+  in it, built with `build-iso.sh`. One install, but Secure Boot needs a few
+  extra steps afterwards, and you need an x86_64 Linux machine (one of the
+  Debian nodes is fine) to build it.
+
+Either way the installer erases whatever disk you install to. If the PC has
+Windows on its only disk, that goes; Bazzite's docs cover installing
+alongside it.
+
+### A. Stock Bazzite, then switch
+
+1. Download the installer ISO from [bazzite.gg](https://bazzite.gg), choosing
+   the same variant as `BASE_IMAGE`.
+2. Write it to a USB stick from your Mac with the repo's writer, which asks
+   which drive, shows what's on it, and checks what it wrote:
+
+   ```sh
+   installer/write-usb.zsh ~/Downloads/<the Bazzite ISO>
+   ```
+
+   (Its last line, about the USB stick erasing a disk, is about the Debian
+   installer. Bazzite's installer asks before it touches a disk.)
+3. Boot the PC from the stick (the firmware's boot menu key is often F12, F11
+   or Esc) and install. After the install, the PC shows a blue MokManager
+   screen: choose **Enroll MOK** and type `universalblue` (nothing shows as
+   you type). That lets Bazzite boot with Secure Boot on.
+4. In Bazzite, let it download the private image (step 3 below), then
+   switch:
+
+   ```sh
+   sudo rpm-ostree rebase ostree-unverified-registry:ghcr.io/devinsba/bazzite-k3s:latest
+   systemctl reboot
+   ```
+
+   After the reboot, `k3s --version` should print the cluster's version. The
+   switch keeps your games, Flatpaks, home folder and settings; only the OS
+   image changes, and Bazzite's own updater follows the new one from now on.
+
+This is also the way for a PC that already runs Bazzite: skip to step 4.
+
+### B. Your own installer
+
+1. Merge first, so the image is on ghcr.io.
+2. On an x86_64 Linux machine with plenty of free disk space (the ISO alone
+   is several GB), with podman (`sudo apt install podman` on Debian), log in
+   to ghcr.io with the token from step 3 and build. From a Debian node, for
+   example:
+
+   ```sh
+   scp bazzite/build-iso.sh brian@node-xxxxxx.local:
+   ssh brian@node-xxxxxx.local
+   sudo apt install podman
+   sudo podman login ghcr.io -u devinsba    # the read:packages token
+   sudo ./build-iso.sh                       # writes out/bazzite-k3s-install.iso
+   ```
+
+   It builds an Anaconda installer (the same kind Bazzite uses) with
+   bootc-image-builder, and points the installed system at
+   `ghcr.io/devinsba/bazzite-k3s:latest` for its updates.
+3. Copy it to your Mac and write it to a USB stick (the writer checks the
+   `.sha512` that comes with it):
+
+   ```sh
+   scp 'brian@node-xxxxxx.local:out/bazzite-k3s-install.iso*' ~/Downloads/
+   installer/write-usb.zsh ~/Downloads/bazzite-k3s-install.iso
+   ```
+
+4. In the PC's firmware settings, turn **Secure Boot off** for now, then boot
+   from the stick and install.
+5. In the new system, let it download updates (step 3 below), then set up
+   Secure Boot as Bazzite's docs describe: run `ujust enroll-secure-boot-key`
+   and type `universalblue`, reboot, choose **Enroll MOK** on the blue screen
+   and type it again, then turn Secure Boot back on in the firmware.
+
+## 3. Let the PC download the image
 
 The repo is private, so its image is private too, and the PC needs a token to
 pull it. Create a GitHub personal access token (classic) with only the
@@ -107,25 +191,15 @@ you can make the `bazzite-k3s` package public in its settings on GitHub
 instead; the image holds no secrets (the join token is only written later, by
 Ansible).
 
-## 3. Rebase the PC onto it
+### Going back
 
-```sh
-sudo rpm-ostree rebase ostree-unverified-registry:ghcr.io/devinsba/bazzite-k3s:latest
-systemctl reboot
-```
-
-After the reboot, `k3s --version` should print the cluster's version. Your
-games, Flatpaks, home folder and settings stay as they were; only the OS image
-changed. From now on Bazzite's own updater follows this image.
-
-`unverified` is because the image isn't signed. To go back, `rpm-ostree
-rollback` returns to the previous image, or rebase back to the stock one:
+The image isn't signed, hence `unverified`. `rpm-ostree rollback` returns to
+the previous image, or switch back to stock Bazzite (with your variant's
+name):
 
 ```sh
 sudo rpm-ostree rebase ostree-image-signed:docker://ghcr.io/ublue-os/bazzite:stable
 ```
-
-(use the image name from "Before you start").
 
 ## 4. Get the PC ready for Ansible
 
@@ -235,9 +309,11 @@ knows that the PC's k3s is in its image.
 
 Nothing here has run on the PC yet. The image itself builds: GitHub Actions
 built it on the pull request (Bazzite stable, k3s v1.36.7+k3s1, k3s-selinux
-1.6), and `bootc container lint` passed. Also checked: `ansible-lint`
-(production profile), `--syntax-check`, shellcheck on the scripts, and
-`test/agent-config-test.sh` (the config each kind of node gets, and the CPU cap
-script against stand-in cgroups). Not checked: pushing to ghcr.io (that only
-happens on `main`), the rebase, k3s and SELinux running on the PC, firewalld,
-and the CPU cap on a real kubelet.
+1.6), and `bootc container lint` passed. Pull requests also build the
+installer ISO with `build-iso.sh`, so that much is checked, but no PC has
+booted it. Also checked: `ansible-lint` (production profile),
+`--syntax-check`, shellcheck on the scripts, and `test/agent-config-test.sh`
+(the config each kind of node gets, and the CPU cap script against stand-in
+cgroups). Not checked: pushing to ghcr.io (that only happens on `main`),
+installing or switching the PC, k3s and SELinux running on it, firewalld, and
+the CPU cap on a real kubelet.

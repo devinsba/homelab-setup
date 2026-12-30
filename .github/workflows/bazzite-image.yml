@@ -3,11 +3,13 @@
 # ghcr.io/<owner>/bazzite-k3s. See bazzite/README.md.
 #
 # - Pushes to main that touch the image, or change k3s_version: build and push.
-# - Pull requests: build only, nothing is pushed.
+# - Pull requests: build the image and the installer ISO to check them;
+#   nothing is pushed or kept.
 # - Every day: rebuild and push only if Bazzite released a new base image, so
 #   the PC keeps getting Bazzite's own updates. Unchanged days stop after a
 #   quick check.
 # - Run it by hand from the Actions tab (workflow_dispatch) to force a build.
+#   That also checks the installer ISO builds.
 name: Bazzite image
 
 on:
@@ -131,3 +133,23 @@ jobs:
             podman push "${IMAGE}:${tag}"
           done
           echo "Pushed ${IMAGE}:latest and ${IMAGE}:${DATE_TAG}" >> "$GITHUB_STEP_SUMMARY"
+
+      # The installer ISO (bazzite/build-iso.sh) is several GB, more than a
+      # private repo's free Actions storage, so it's built here only to check
+      # it works, then thrown away. Build the one you use with build-iso.sh.
+      - name: Check the installer ISO builds
+        if: >-
+          steps.plan.outputs.skip != 'true'
+          && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+        env:
+          IMAGE: ${{ steps.plan.outputs.image }}
+        run: |
+          set -euxo pipefail
+          # bootc-image-builder reads root's podman storage.
+          podman save "${IMAGE}:latest" | sudo podman load
+          podman rmi "${IMAGE}:latest"
+          sudo bazzite/build-iso.sh --image "${IMAGE}:latest" --no-pull \
+            --installed-image "${IMAGE}:latest" --out "${RUNNER_TEMP}/iso"
+          size=$(stat -c %s "${RUNNER_TEMP}/iso/bazzite-k3s-install.iso")
+          echo "Installer ISO builds: $(( size / 1024 / 1024 )) MB (not kept)" >> "$GITHUB_STEP_SUMMARY"
+          sudo rm -rf "${RUNNER_TEMP}/iso"

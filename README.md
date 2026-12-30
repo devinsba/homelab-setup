@@ -52,7 +52,8 @@ each part does, if you'd rather do it by hand.
   playbook for adding one later.
 - Optionally, a **gaming PC as a part-time agent**: a custom
   [Bazzite](https://bazzite.gg) image with k3s built in, giving the cluster
-  only the share of the machine you choose ([bazzite/README.md](bazzite/README.md)).
+  only the share of the machine you choose, and an installer USB for it
+  ([bazzite/README.md](bazzite/README.md)).
 - A **Bonjour (mDNS) name**, `homelab-k3s.local` by default, advertised for the VIP
   by whichever server holds it, so your Mac reaches the API by name.
 - An admin **kubeconfig** written to `./kubeconfig`, pointed at that name.
