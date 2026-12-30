@@ -233,11 +233,11 @@ knows that the PC's k3s is in its image.
 
 ## Not tested yet
 
-None of this has run on real hardware or in GitHub Actions. Checked here:
-`ansible-lint` (production profile), `--syntax-check`, shellcheck on the
-scripts, the official install script's build-time options against the real
-v1.36.7+k3s1 release (download, checksum, unit file), and
+Nothing here has run on the PC yet. The image itself builds: GitHub Actions
+built it on the pull request (Bazzite stable, k3s v1.36.7+k3s1, k3s-selinux
+1.6), and `bootc container lint` passed. Also checked: `ansible-lint`
+(production profile), `--syntax-check`, shellcheck on the scripts, and
 `test/agent-config-test.sh` (the config each kind of node gets, and the CPU cap
-script against stand-in cgroups). Not checked: the image build itself, the
-k3s-selinux package on Bazzite's Fedora release, the rebase, firewalld, and
-the CPU cap on a real kubelet.
+script against stand-in cgroups). Not checked: pushing to ghcr.io (that only
+happens on `main`), the rebase, k3s and SELinux running on the PC, firewalld,
+and the CPU cap on a real kubelet.

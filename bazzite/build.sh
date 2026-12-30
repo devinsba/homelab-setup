@@ -62,3 +62,7 @@ rm -f /usr/bin/k3s-agent-uninstall.sh
 # Ansible logs in over SSH. sshd only takes keys (see
 # /etc/ssh/sshd_config.d/40-homelab.conf).
 systemctl enable sshd.service
+
+# --- Tidy up -------------------------------------------------------------------
+# dnf's run-time state doesn't belong in the image (bootc container lint).
+rm -rf /run/dnf /var/lib/dnf
