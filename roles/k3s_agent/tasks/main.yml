@@ -1,15 +1,78 @@
 ---
+- name: Check the install method
+  ansible.builtin.assert:
+    that: k3s_agent_install_method in ['script', 'image']
+    fail_msg: k3s_agent_install_method is "{{ k3s_agent_install_method }}". Use script or image.
+    quiet: true
+
+- name: Find out whether this node runs an image-based OS (rpm-ostree / bootc)
+  ansible.builtin.stat:
+    path: /run/ostree-booted
+  register: k3s_agent_ostree
+
+- name: Stop if an image-based node would get the install script
+  ansible.builtin.assert:
+    that: not k3s_agent_ostree.stat.exists
+    fail_msg: >-
+      {{ inventory_hostname }} runs an image-based OS, where /usr is read-only
+      and the k3s install script can't work. Rebase it onto the Bazzite image
+      from bazzite/ and set k3s_agent_install_method: image in its host_vars
+      (see bazzite/README.md).
+    quiet: true
+  when: not (k3s_agent_from_image | bool)
+
+- name: Check the resource limits fit this machine
+  ansible.builtin.assert:
+    that:
+      - (not (k3s_agent_cpu_limited | bool))
+        or (k3s_pod_cpu_limit | float > 0 and k3s_pod_cpu_limit | float <= ansible_facts['processor_vcpus'] | float)
+      - (not (k3s_agent_memory_limited | bool))
+        or (k3s_pod_memory_limit_mb | int > 0 and k3s_pod_memory_limit_mb | int < ansible_facts['memtotal_mb'] | int)
+    fail_msg: >-
+      {{ inventory_hostname }} has {{ ansible_facts['processor_vcpus'] }} CPUs
+      and {{ ansible_facts['memtotal_mb'] }} MiB of memory, so
+      k3s_pod_cpu_limit ({{ k3s_pod_cpu_limit }}) must be more than 0 and at
+      most {{ ansible_facts['processor_vcpus'] }}, and k3s_pod_memory_limit_mb
+      ({{ k3s_pod_memory_limit_mb }}) more than 0 and less than
+      {{ ansible_facts['memtotal_mb'] }}.
+    quiet: true
+
 - name: Check whether k3s is already installed
-  ansible.builtin.command: /usr/local/bin/k3s --version
+  ansible.builtin.command: "{{ k3s_agent_bin }} --version"
   register: k3s_agent_installed
   changed_when: false
   failed_when: false
+  check_mode: false
 
 - name: Work out whether to install or upgrade k3s
   ansible.builtin.set_fact:
+    k3s_agent_installed_version: "{{ (k3s_agent_installed.stdout.split() | default(['', '', ''], true))[2] | default('') }}"
     k3s_agent_needs_install: >-
-      {{ k3s_agent_installed.rc != 0
-         or (k3s_agent_installed.stdout.split() | default(['', '', ''], true))[2] | default('') != k3s_version }}
+      {{ not (k3s_agent_from_image | bool)
+         and (k3s_agent_installed.rc != 0
+              or (k3s_agent_installed.stdout.split() | default(['', '', ''], true))[2] | default('') != k3s_version) }}
+
+- name: Stop if k3s isn't in this node's image
+  ansible.builtin.assert:
+    that: k3s_agent_installed.rc == 0
+    fail_msg: >-
+      {{ inventory_hostname }} is set to k3s_agent_install_method: image, but
+      {{ k3s_agent_bin }} isn't there. Rebase it onto the Bazzite image from
+      bazzite/ and reboot first (see bazzite/README.md).
+    quiet: true
+  when: k3s_agent_from_image | bool
+
+- name: Say when the image's k3s differs from the cluster's
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }}'s image has k3s {{ k3s_agent_installed_version }},
+      but k3s_version is {{ k3s_version }}. It still joins, since an agent may be
+      a little older than the servers. It catches up once the image workflow
+      has rebuilt with the new k3s_version and the PC has updated and rebooted
+      (sudo rpm-ostree upgrade, then reboot).
+  when:
+    - k3s_agent_from_image | bool
+    - k3s_agent_installed_version != k3s_version
 
 - name: Check the API endpoint is reachable from this node
   ansible.builtin.wait_for:
@@ -19,6 +82,10 @@
     msg: >-
       This node can't reach {{ k3s_agent_server_url }}. Run site.yml first
       so the servers and the API virtual IP are up.
+
+- name: Open the firewall for k3s
+  ansible.builtin.include_tasks: firewalld.yml
+  when: k3s_agent_firewalld | bool
 
 - name: Create the k3s config directory
   ansible.builtin.file:
@@ -67,6 +134,9 @@
     name: k3s-agent
     state: started
     enabled: true
+
+- name: Cap the CPU all pods may use
+  ansible.builtin.include_tasks: cpu_cap.yml
 
 - name: Wait for this agent to report Ready
   ansible.builtin.command: >-

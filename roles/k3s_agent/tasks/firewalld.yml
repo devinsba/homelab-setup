@@ -1,0 +1,29 @@
+---
+# Only acts when firewalld is running, so nodes without it (the Debian nodes)
+# are left alone. Uses the default zone for the ports and the trusted zone
+# for the pod and service networks, as the k3s docs suggest.
+- name: Check whether firewalld is running
+  ansible.builtin.service_facts:
+
+- name: Open the k3s agent ports in firewalld
+  when: (ansible_facts['services']['firewalld.service']['state'] | default('')) == 'running'
+  block:
+    - name: Check which rules are already there
+      ansible.builtin.command: "firewall-cmd --permanent {{ item.query }}"
+      loop: "{{ k3s_agent_firewalld_rules }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: k3s_agent_firewalld_have
+      changed_when: false
+      failed_when: k3s_agent_firewalld_have.rc not in [0, 1]
+
+    - name: Add the missing rules
+      ansible.builtin.command: "firewall-cmd --permanent {{ item.item.add }}"
+      loop: "{{ k3s_agent_firewalld_have.results | selectattr('rc', 'equalto', 1) | list }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+      changed_when: true
+      notify: Reload firewalld
+
+    - name: Load the new rules before k3s starts
+      ansible.builtin.meta: flush_handlers

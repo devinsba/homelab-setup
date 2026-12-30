@@ -1,0 +1,16 @@
+---
+- name: Reload firewalld
+  ansible.builtin.command: firewall-cmd --reload
+  changed_when: true
+
+# After the cap is turned off: give the pods' cgroup its whole CPU back.
+- name: Lift the pod CPU cap
+  ansible.builtin.shell: |
+    set -eu
+    if [ -f /sys/fs/cgroup/kubepods.slice/cpu.max ]; then
+      systemctl set-property --runtime kubepods.slice CPUQuota=
+    elif [ -f /sys/fs/cgroup/kubepods/cpu.max ]; then
+      echo max > /sys/fs/cgroup/kubepods/cpu.max
+    fi
+    systemctl daemon-reload
+  changed_when: true

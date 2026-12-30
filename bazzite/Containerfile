@@ -1,0 +1,32 @@
+# Bazzite with a k3s agent built in, for a gaming PC that also works as a
+# part-time k3s worker. See bazzite/README.md.
+#
+# Build from the repo root:
+#   podman build --build-arg K3S_VERSION=v1.36.7+k3s1 -t localhost/bazzite-k3s -f bazzite/Containerfile bazzite
+#
+# BASE_IMAGE must be the Bazzite image the PC runs now (rpm-ostree status shows
+# it), for example ghcr.io/ublue-os/bazzite-nvidia-open:stable for an NVIDIA
+# card or ghcr.io/ublue-os/bazzite-gnome:stable for GNOME. Rebasing onto a
+# different variant swaps the desktop or the graphics drivers.
+ARG BASE_IMAGE=ghcr.io/ublue-os/bazzite:stable
+
+# Build files, kept out of the final image.
+FROM scratch AS ctx
+COPY build.sh /build.sh
+COPY system_files /system_files
+
+FROM ${BASE_IMAGE}
+
+# The k3s release to bake in. The GitHub workflow passes k3s_version from
+# inventory/homelab/group_vars/all/main.yml, so the PC runs what the cluster runs.
+ARG K3S_VERSION
+
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    --mount=type=cache,dst=/var/cache \
+    --mount=type=cache,dst=/var/log \
+    --mount=type=tmpfs,dst=/tmp \
+    K3S_VERSION="${K3S_VERSION}" /ctx/build.sh
+
+LABEL homelab.k3s-version="${K3S_VERSION}"
+
+RUN bootc container lint

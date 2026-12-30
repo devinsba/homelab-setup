@@ -1,0 +1,8 @@
+# Managed by Ansible (homelab-setup).
+[Unit]
+Description=Cap the CPU k3s pods may use at {{ k3s_pod_cpu_limit }} CPUs
+After=k3s-agent.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/k3s-pod-cpu-cap

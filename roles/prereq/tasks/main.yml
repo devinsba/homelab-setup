@@ -1,8 +1,18 @@
 ---
+# Image-based systems (rpm-ostree / bootc, like the Bazzite gaming PC) can't
+# install packages at run time, and use zram swap that a desktop needs.
+# Their image brings what k3s needs, and the kubelet is told to accept swap
+# (k3s_agent role), so packages and swap are left alone there.
+- name: Find out whether this node runs an image-based OS
+  ansible.builtin.stat:
+    path: /run/ostree-booted
+  register: prereq_ostree
+
 - name: Install base packages
   ansible.builtin.package:
     name: "{{ prereq_packages }}"
     state: present
+  when: not prereq_ostree.stat.exists
 
 - name: Load kernel modules at boot
   ansible.builtin.copy:
@@ -45,6 +55,7 @@
   ansible.builtin.command: swapoff -a
   when:
     - prereq_disable_swap | bool
+    - not prereq_ostree.stat.exists
     - (ansible_facts['swaptotal_mb'] | int) > 0
   changed_when: true
 
@@ -53,4 +64,6 @@
     path: /etc/fstab
     regexp: '^([^#\s]+\s+\S+\s+swap\s+.*)$'
     replace: '# \1  # disabled by homelab-setup'
-  when: prereq_disable_swap | bool
+  when:
+    - prereq_disable_swap | bool
+    - not prereq_ostree.stat.exists
