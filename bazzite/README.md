@@ -27,6 +27,8 @@ On top of the Bazzite variant you choose (see below):
   root login (`/etc/ssh/sshd_config.d/40-homelab.conf`); keys in
   `~/.ssh/authorized_keys` work too. A key you add on GitHub reaches the PC
   with the next image.
+- **Passwordless sudo** for `ADMIN_USER`, as on the Debian nodes, so Ansible
+  becomes root without asking (`/etc/sudoers.d/90-brian`).
 - `python3-libselinux`, which Ansible needs to write files on an SELinux
   system, and a NetworkManager setting that leaves k3s's pod network
   interfaces alone, as the k3s docs recommend.
@@ -174,16 +176,11 @@ On the PC:
 
 1. **Name it.** The node joins under this name:
    `sudo hostnamectl set-hostname gaming-pc`
-2. **sudo.** The Debian nodes let Ansible use sudo without a password. On the
-   PC, either add `-K` (`--ask-become-pass`) whenever a playbook includes it,
-   or allow it the same way:
-   `echo "brian ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/homelab-ansible`
-   Without one of these, `site.yml` (and `./setup.zsh cluster`) stop at the PC.
-3. **A fixed address.** Give the PC a DHCP reservation in your router, like
+2. **A fixed address.** Give the PC a DHCP reservation in your router, like
    the other nodes.
 
-Check from your Mac: `ssh brian@<pc-address> sudo true`. The SSH keys are
-already there.
+Check from your Mac: `ssh brian@<pc-address> sudo true`. The SSH keys and
+passwordless sudo are already there.
 
 ## 5. Join the cluster
 

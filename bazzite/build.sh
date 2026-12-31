@@ -78,6 +78,12 @@ install -m 0644 /tmp/keys "/usr/share/homelab/authorized_keys/${ADMIN_USER}"
 echo "SSH: $(grep -c . /tmp/keys) key(s) from GitHub user ${GITHUB_KEYS_USER} for ${ADMIN_USER}"
 systemctl enable sshd.service
 
+# Passwordless sudo for ADMIN_USER, as on the Debian nodes, so Ansible can
+# become root without asking (and without -K).
+printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$ADMIN_USER" > "/etc/sudoers.d/90-${ADMIN_USER}"
+chmod 0440 "/etc/sudoers.d/90-${ADMIN_USER}"
+visudo -cqf "/etc/sudoers.d/90-${ADMIN_USER}"
+
 # --- Tidy up -------------------------------------------------------------------
 # dnf's run-time state doesn't belong in the image (bootc container lint).
 rm -rf /run/dnf /var/lib/dnf
