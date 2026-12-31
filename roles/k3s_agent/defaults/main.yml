@@ -6,6 +6,56 @@ k3s_install_script_url: https://get.k3s.io
 k3s_node_labels: []
 k3s_node_taints: []
 
+# How k3s gets onto this node:
+#   script  the official install script puts it in /usr/local/bin (the
+#           Debian nodes, and any other ordinary Linux)
+#   image   k3s is already part of the OS image, as in the Bazzite gaming PC
+#           image (bazzite/). Ansible only writes the config and starts it.
+k3s_agent_install_method: script
+
+# --- Giving the cluster only part of a machine ------------------------------
+# Everything here is off by default: pods may use the whole node. Set these
+# per host in host_vars/<host>.yml (see host_vars/gaming-pc.yml).
+
+# CPUs that all pods on this node may use together, e.g. 4 or 2.5. The rest is
+# reserved for the machine itself (kubelet system-reserved), so the scheduler
+# only places this much here.
+k3s_pod_cpu_limit: ""
+
+# With a CPU limit set: true caps the pods at that many CPUs even when the
+# rest of the machine is idle, so a busy pod can't slow a game down. false
+# only steers scheduling, and pods may use CPU nobody else wants.
+k3s_pod_cpu_hard_cap: true
+
+# Memory that all pods on this node may use together, in MiB, e.g. 8192. The
+# rest is reserved for the machine, and the kubelet caps the pods' cgroup at
+# this amount.
+k3s_pod_memory_limit_mb: ""
+
+# Most pods this node runs. Empty keeps the kubelet's default (110).
+k3s_max_pods: ""
+
+# kubelet hard-eviction thresholds, e.g.
+#   "memory.available<2Gi,nodefs.available<10%,imagefs.available<15%,nodefs.inodesFree<5%"
+# Setting it replaces the kubelet's whole default list, so give every signal
+# you want. The memory one counts free memory on the whole machine, so on a
+# gaming PC it also evicts pods when a game needs the memory.
+k3s_kubelet_eviction_hard: ""
+
+# More kubelet flags, without the leading "--", e.g. ["image-gc-high-threshold=70"].
+k3s_kubelet_args: []
+
+# When firewalld is running (Bazzite and other Fedora-based systems), open
+# what an agent needs: the kubelet port and flannel's VXLAN port, and trust
+# the pod and service networks. These match the k3s defaults.
+k3s_agent_firewalld: true
+k3s_cluster_cidr: 10.42.0.0/16
+k3s_service_cidr: 10.43.0.0/16
+
+# k3s's SELinux support for containers. On for image-based nodes, which run
+# SELinux enforcing and have the k3s policy built in.
+k3s_agent_selinux: "{{ k3s_agent_install_method == 'image' }}"
+
 # How long to wait for a node to report Ready (retries x delay seconds).
 k3s_ready_retries: 30
 k3s_ready_delay: 10

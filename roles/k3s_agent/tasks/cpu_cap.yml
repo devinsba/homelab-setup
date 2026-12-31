@@ -1,0 +1,65 @@
+---
+# The kubelet caps the pods' memory itself (from system-reserved) but only
+# weights their CPU, so a busy pod could still take CPU a game wants. A small
+# timer writes the cap (cpu.max) on the cgroup that holds every pod, and puts
+# it back if a k3s restart drops it. Removed again when the cap is turned off.
+- name: Install the pod CPU cap
+  when: k3s_agent_cpu_cap | bool
+  block:
+    - name: Install the CPU cap script
+      ansible.builtin.template:
+        src: k3s-pod-cpu-cap.sh.j2
+        dest: /usr/local/libexec/k3s-pod-cpu-cap
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the CPU cap units
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: /etc/systemd/system/{{ item }}
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - k3s-pod-cpu-cap.service
+        - k3s-pod-cpu-cap.timer
+      register: k3s_agent_cpu_cap_units
+
+    - name: Start the CPU cap timer
+      ansible.builtin.systemd_service:
+        name: k3s-pod-cpu-cap.timer
+        state: started
+        enabled: true
+        daemon_reload: "{{ k3s_agent_cpu_cap_units is changed }}"
+
+    - name: Apply the CPU cap now
+      ansible.builtin.systemd_service:
+        name: k3s-pod-cpu-cap.service
+        state: started
+      changed_when: false
+
+- name: Remove the pod CPU cap
+  when: not (k3s_agent_cpu_cap | bool)
+  block:
+    - name: Check for an earlier CPU cap
+      ansible.builtin.stat:
+        path: /etc/systemd/system/k3s-pod-cpu-cap.timer
+      register: k3s_agent_cpu_cap_timer
+
+    - name: Stop the CPU cap timer
+      ansible.builtin.systemd_service:
+        name: k3s-pod-cpu-cap.timer
+        state: stopped
+        enabled: false
+      when: k3s_agent_cpu_cap_timer.stat.exists
+
+    - name: Remove the CPU cap files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/k3s-pod-cpu-cap.timer
+        - /etc/systemd/system/k3s-pod-cpu-cap.service
+        - /usr/local/libexec/k3s-pod-cpu-cap
+      notify: Lift the pod CPU cap

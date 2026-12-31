@@ -1,10 +1,61 @@
 ---
 k3s_agent_server_url: "https://{{ k3s_api_endpoint }}:{{ k3s_api_port }}"
+k3s_agent_from_image: "{{ k3s_agent_install_method == 'image' }}"
+k3s_agent_bin: "{{ '/usr/bin/k3s' if k3s_agent_from_image | bool else '/usr/local/bin/k3s' }}"
+
+# --- Part of a machine ---------------------------------------------------------
+# The kubelet gives pods the node's capacity minus system-reserved. Reserving
+# "everything but the limit" leaves the pods exactly the limit.
+k3s_agent_cpu_limited: "{{ k3s_pod_cpu_limit | string | length > 0 }}"
+k3s_agent_memory_limited: "{{ k3s_pod_memory_limit_mb | string | length > 0 }}"
+k3s_agent_reserved_cpu_m: >-
+  {{ ((ansible_facts['processor_vcpus'] | float - k3s_pod_cpu_limit | float) * 1000) | round | int
+     if k3s_agent_cpu_limited | bool else 0 }}
+k3s_agent_reserved_memory_mi: >-
+  {{ (ansible_facts['memtotal_mb'] | int - k3s_pod_memory_limit_mb | int)
+     if k3s_agent_memory_limited | bool else 0 }}
+k3s_agent_system_reserved: >-
+  {{ (['cpu=' ~ k3s_agent_reserved_cpu_m ~ 'm'] if k3s_agent_reserved_cpu_m | int > 0 else [])
+     + (['memory=' ~ k3s_agent_reserved_memory_mi ~ 'Mi'] if k3s_agent_reserved_memory_mi | int > 0 else []) }}
+# CPU cap written to the pods' cgroup (cpu.max): microseconds per 100 ms
+# period, rounded to a whole percent of one CPU, the unit systemd uses.
+k3s_agent_cpu_cap_period: 100000
+k3s_agent_cpu_cap_quota: "{{ ((k3s_pod_cpu_limit | float * 100) | round | int * 1000) if k3s_agent_cpu_limited | bool else 0 }}"
+k3s_agent_cpu_cap: "{{ k3s_agent_cpu_limited | bool and k3s_pod_cpu_hard_cap | bool }}"
+
+k3s_agent_kubelet_args: >-
+  {{ (['system-reserved=' ~ (k3s_agent_system_reserved | join(','))] if k3s_agent_system_reserved | length > 0 else [])
+     + (['max-pods=' ~ k3s_max_pods] if k3s_max_pods | string | length > 0 else [])
+     + (['eviction-hard=' ~ k3s_kubelet_eviction_hard] if k3s_kubelet_eviction_hard | length > 0 else [])
+     + (['fail-swap-on=false'] if k3s_agent_from_image | bool else [])
+     + k3s_kubelet_args }}
+
+# --- The config file -----------------------------------------------------------
 k3s_agent_config_base:
   server: "{{ k3s_agent_server_url }}"
   token: "{{ k3s_token }}"
   node-label: "{{ k3s_node_labels }}"
   node-taint: "{{ k3s_node_taints }}"
 k3s_agent_config_node_ip: "{{ {'node-ip': k3s_node_ip} if (k3s_node_ip | default('')) | length > 0 else {} }}"
+# Only added when there is something to say, so existing agents' config files
+# stay exactly as they were.
+k3s_agent_config_kubelet: "{{ {'kubelet-arg': k3s_agent_kubelet_args} if k3s_agent_kubelet_args | length > 0 else {} }}"
+k3s_agent_config_selinux: "{{ {'selinux': true} if k3s_agent_selinux | bool else {} }}"
 k3s_agent_config: >-
-  {{ k3s_agent_config_base | combine(k3s_agent_config_node_ip, k3s_agent_extra_config) }}
+  {{ k3s_agent_config_base
+     | combine(k3s_agent_config_node_ip, k3s_agent_config_kubelet, k3s_agent_config_selinux, k3s_agent_extra_config) }}
+
+# --- firewalld -----------------------------------------------------------------
+k3s_agent_firewalld_rules:
+  - name: kubelet (10250/tcp)
+    query: --query-port=10250/tcp
+    add: --add-port=10250/tcp
+  - name: flannel VXLAN (8472/udp)
+    query: --query-port=8472/udp
+    add: --add-port=8472/udp
+  - name: pod network
+    query: --zone=trusted --query-source={{ k3s_cluster_cidr }}
+    add: --zone=trusted --add-source={{ k3s_cluster_cidr }}
+  - name: service network
+    query: --zone=trusted --query-source={{ k3s_service_cidr }}
+    add: --zone=trusted --add-source={{ k3s_service_cidr }}

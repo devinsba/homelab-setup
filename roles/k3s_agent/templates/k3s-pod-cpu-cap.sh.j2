@@ -1,0 +1,27 @@
+#!/bin/sh
+# Managed by Ansible (homelab-setup). Change k3s_pod_cpu_limit, not this file.
+#
+# Caps the CPU time all pods on this node may use together at
+# {{ k3s_pod_cpu_limit }} CPUs. The kubelet sets the pods' memory limit itself
+# but leaves this cap alone. Run every minute by k3s-pod-cpu-cap.timer, so it
+# comes back after k3s restarts; it does nothing when the cap is already set.
+set -eu
+
+quota={{ k3s_agent_cpu_cap_quota }}
+period={{ k3s_agent_cpu_cap_period }}
+want="$quota $period"
+
+if [ -f /sys/fs/cgroup/kubepods.slice/cpu.max ]; then
+	# systemd cgroup driver (k3s's default under systemd): let systemd own
+	# the setting, so it doesn't undo it.
+	[ "$(cat /sys/fs/cgroup/kubepods.slice/cpu.max)" = "$want" ] && exit 0
+	systemctl set-property --runtime kubepods.slice "CPUQuota=$((quota * 100 / period))%"
+elif [ -f /sys/fs/cgroup/kubepods/cpu.max ]; then
+	# cgroupfs driver: nothing else manages this cgroup.
+	[ "$(cat /sys/fs/cgroup/kubepods/cpu.max)" = "$want" ] && exit 0
+	echo "$want" > /sys/fs/cgroup/kubepods/cpu.max
+else
+	echo "No pods' cgroup yet; k3s may still be starting." >&2
+	exit 0
+fi
+echo "Capped pods at {{ k3s_pod_cpu_limit }} CPUs ($want)."

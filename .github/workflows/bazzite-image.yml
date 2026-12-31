@@ -1,0 +1,181 @@
+---
+# Builds the Bazzite gaming PC image (bazzite/) and pushes it to
+# ghcr.io/<owner>/bazzite-k3s. See bazzite/README.md.
+#
+# - Pushes to main that touch the image, or change k3s_version: build and push.
+# - Pull requests: build the image and the installer ISO to check them;
+#   nothing is pushed or kept.
+# - Every day: rebuild and push only if Bazzite released a new base image, so
+#   the PC keeps getting Bazzite's own updates. Unchanged days stop after a
+#   quick check.
+# - Run it by hand from the Actions tab (workflow_dispatch) to force a build.
+#   That also checks the installer ISO builds.
+name: Bazzite image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - bazzite/**
+      - .github/workflows/bazzite-image.yml
+      - inventory/homelab/group_vars/all/main.yml
+      - installer/config.env
+  pull_request:
+    paths:
+      - bazzite/**
+      - .github/workflows/bazzite-image.yml
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+env:
+  # The Bazzite variant and the SSH user and keys come from bazzite/config.env
+  # and installer/config.env.
+  IMAGE_NAME: bazzite-k3s
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and push
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+
+      - name: Work out what to build
+        id: plan
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}"
+
+          # The cluster's k3s release, so the PC runs the same one.
+          k3s=$(sed -n 's/^k3s_version: *//p' inventory/homelab/group_vars/all/main.yml | tr -d "\"' ")
+          if [[ ! $k3s =~ ^v[0-9]+\.[0-9]+\.[0-9]+\+k3s[0-9]+$ ]]; then
+            echo "::error::Couldn't read k3s_version from inventory/homelab/group_vars/all/main.yml (got '$k3s')"
+            exit 1
+          fi
+
+          setting() { sed -n "s/^$2=//p" "$1" | tail -1 | tr -d "\"'"; }
+          base_image=$(setting bazzite/config.env BASE_IMAGE)
+          installed_image=$(setting bazzite/config.env INSTALLED_IMAGE)
+          admin_user=$(setting installer/config.env ADMIN_USER)
+          keys_user=$(setting installer/config.env GITHUB_KEYS_USER)
+          for v in base_image installed_image admin_user keys_user; do
+            [[ -n ${!v} ]] || { echo "::error::$v isn't set in bazzite/config.env or installer/config.env"; exit 1; }
+          done
+
+          base_digest=$(skopeo inspect --retry-times 3 --format '{{.Digest}}' "docker://${base_image}")
+          # The SSH keys are baked in, so a new key on GitHub means a new image.
+          keys=$(curl -fsSL --retry 3 "https://github.com/${keys_user}.keys" | sha256sum | cut -c1-12)
+          recipe="${base_image}@${base_digest} k3s=${k3s} files=$(git rev-parse HEAD:bazzite) ssh=${admin_user}:${keys_user}:${keys}"
+
+          skip=false
+          if [[ $GITHUB_EVENT_NAME == schedule ]]; then
+            current=$(skopeo inspect --creds "${REGISTRY_USER}:${REGISTRY_TOKEN}" \
+              --format '{{ index .Labels "homelab.recipe" }}' "docker://${image}:latest" 2>/dev/null || true)
+            if [[ $current == "$recipe" ]]; then
+              echo "Nothing changed since the last image; skipping the build."
+              skip=true
+            fi
+          fi
+
+          {
+            echo "image=${image}"
+            echo "k3s=${k3s}"
+            echo "base=${base_image%:*}@${base_digest}"
+            echo "base_tag=${base_image}"
+            echo "installed_image=${installed_image}"
+            echo "admin_user=${admin_user}"
+            echo "keys_user=${keys_user}"
+            echo "recipe=${recipe}"
+            echo "skip=${skip}"
+            echo "date_tag=$(date -u +%Y%m%d)"
+          } >> "$GITHUB_OUTPUT"
+          echo "recipe: ${recipe}"
+
+      - name: Free up disk space
+        if: steps.plan.outputs.skip != 'true'
+        uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
+
+      - name: Build
+        if: steps.plan.outputs.skip != 'true'
+        env:
+          IMAGE: ${{ steps.plan.outputs.image }}
+          BASE: ${{ steps.plan.outputs.base }}
+          K3S: ${{ steps.plan.outputs.k3s }}
+          ADMIN_USER: ${{ steps.plan.outputs.admin_user }}
+          KEYS_USER: ${{ steps.plan.outputs.keys_user }}
+          RECIPE: ${{ steps.plan.outputs.recipe }}
+          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euxo pipefail
+          podman build \
+            --build-arg "BASE_IMAGE=${BASE}" \
+            --build-arg "K3S_VERSION=${K3S}" \
+            --build-arg "ADMIN_USER=${ADMIN_USER}" \
+            --build-arg "GITHUB_KEYS_USER=${KEYS_USER}" \
+            --label "homelab.recipe=${RECIPE}" \
+            --label "org.opencontainers.image.source=${SOURCE_URL}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.description=Bazzite with a k3s ${K3S} agent built in" \
+            --tag "${IMAGE}:latest" \
+            --file bazzite/Containerfile \
+            bazzite
+
+      - name: Push
+        if: >-
+          steps.plan.outputs.skip != 'true'
+          && github.event_name != 'pull_request'
+          && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          IMAGE: ${{ steps.plan.outputs.image }}
+          DATE_TAG: ${{ steps.plan.outputs.date_tag }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$REGISTRY_TOKEN" | podman login ghcr.io --username "$REGISTRY_USER" --password-stdin
+          podman tag "${IMAGE}:latest" "${IMAGE}:${DATE_TAG}"
+          for tag in latest "${DATE_TAG}"; do
+            podman push "${IMAGE}:${tag}"
+          done
+          echo "Pushed ${IMAGE}:latest and ${IMAGE}:${DATE_TAG}" >> "$GITHUB_STEP_SUMMARY"
+
+      # The installer ISO is several GB, more than a private repo's free
+      # Actions storage, so it's built here only to check that it builds,
+      # the same way bazzite/build-iso.zsh builds it on a Mac (in Docker,
+      # with podman inside), then thrown away.
+      - name: Check the installer ISO builds
+        if: >-
+          steps.plan.outputs.skip != 'true'
+          && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+        env:
+          IMAGE: ${{ steps.plan.outputs.image }}
+          BASE_IMAGE: ${{ steps.plan.outputs.base_tag }}
+          K3S_VERSION: ${{ steps.plan.outputs.k3s }}
+          ADMIN_USER: ${{ steps.plan.outputs.admin_user }}
+          GITHUB_KEYS_USER: ${{ steps.plan.outputs.keys_user }}
+          INSTALLED_IMAGE: ${{ steps.plan.outputs.installed_image }}
+        run: |
+          set -euxo pipefail
+          # Room for a second copy of the image inside the container.
+          podman rmi "${IMAGE}:latest"
+          mkdir -p "${RUNNER_TEMP}/iso"
+          docker run --rm --privileged \
+            -v homelab-bazzite-podman:/var/lib/containers \
+            -v "${PWD}/bazzite:/src:ro" \
+            -v "${RUNNER_TEMP}/iso:/out" \
+            -e BASE_IMAGE -e K3S_VERSION -e ADMIN_USER -e GITHUB_KEYS_USER -e INSTALLED_IMAGE \
+            quay.io/podman/stable:latest bash /src/iso-in-podman.sh
+          size=$(stat -c %s "${RUNNER_TEMP}/iso/bazzite-k3s-install.iso")
+          echo "Installer ISO builds: $(( size / 1024 / 1024 )) MB (not kept)" >> "$GITHUB_STEP_SUMMARY"
+          sudo rm -rf "${RUNNER_TEMP}/iso"

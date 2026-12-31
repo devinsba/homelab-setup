@@ -3,6 +3,15 @@
 Ansible for standing up the homelab: a highly available [k3s](https://k3s.io)
 cluster that the rest of the self-hosted software factory runs on.
 
+> **Forked this repo? Change who it lets in first.** It's set up for its
+> owner: every node, and the Bazzite gaming PC image, accepts SSH from the
+> public keys of the GitHub account in `installer/config.env`
+> (`GITHUB_KEYS_USER`), for the system user `ADMIN_USER`. Left as they are,
+> they let the original owner log in to your machines. Set both to your own
+> GitHub account and user name, and set `INSTALLED_IMAGE` in
+> `bazzite/config.env` to `ghcr.io/<your account>/bazzite-k3s:latest`, the
+> image your PC should update from.
+
 ## Start here: `./setup.zsh`
 
 On your Mac, from the repo folder:
@@ -50,6 +59,10 @@ each part does, if you'd rather do it by hand.
   talk to that VIP, never to one specific server.
 - **Any number of k3s agents** (worker / non-master nodes), with a separate
   playbook for adding one later.
+- Optionally, a **gaming PC as a part-time agent**: a custom
+  [Bazzite](https://bazzite.gg) image with k3s built in, giving the cluster
+  only the share of the machine you choose, and an installer USB for it
+  ([bazzite/README.md](bazzite/README.md)).
 - A **Bonjour (mDNS) name**, `homelab-k3s.local` by default, advertised for the VIP
   by whichever server holds it, so your Mac reaches the API by name.
 - An admin **kubeconfig** written to `./kubeconfig`, pointed at that name.
@@ -74,6 +87,7 @@ inventory/homelab/
   group_vars/all/main.yml         cluster-wide settings (version, VIP, ...)
   group_vars/k3s_agent.yml        settings for every agent node
   host_vars/k3s-agent-1.yml       example per-node settings
+  host_vars/gaming-pc.yml         the Bazzite gaming PC: k3s from its image, a share of the machine
 playbooks/
   site.yml                        whole cluster: servers, then agents
   update-nodes.yml                bring nodes from an older USB image up to date
@@ -87,6 +101,10 @@ roles/
   k3s_server/                     server install, kube-vip, kubeconfig fetch
   k3s_agent/                      agent install and join
   k3s_vip_mdns/                   Avahi + watcher that advertises the VIP's Bonjour name
+bazzite/                          the gaming PC's Bazzite image with k3s built in (its own README)
+.github/workflows/
+  bazzite-image.yml               builds that image and pushes it to ghcr.io
+test/                             checks for setup.zsh and the agent config
 ```
 
 No Ansible Galaxy collections are needed; everything uses `ansible.builtin`
@@ -223,6 +241,30 @@ settings.
 Settings shared by every agent live in `inventory/homelab/group_vars/k3s_agent.yml`.
 Agents get the label `node-role.homelab/worker=true` by default.
 
+## Using only part of a machine
+
+By default pods may use all of a node. For a machine that has other work to
+do, like the gaming PC, these per-host settings (in
+`host_vars/<host>.yml`) give the cluster only a share of it. They're all off
+unless you set them, so the other nodes are unchanged.
+
+| Setting | What it does |
+|---|---|
+| `k3s_pod_cpu_limit` | CPUs all pods together may use, e.g. `4` or `2.5`. The rest is reserved for the machine (kubelet `system-reserved`), so the scheduler only places this much here. |
+| `k3s_pod_cpu_hard_cap` | `true` (default): a small timer (`k3s-pod-cpu-cap`) also caps the pods' cgroup at that many CPUs, even when the machine is otherwise idle. `false`: the limit only steers scheduling, and pods may use spare CPU. |
+| `k3s_pod_memory_limit_mb` | Memory all pods together may use, in MiB. The rest is reserved for the machine, and the kubelet caps the pods' cgroup at this. |
+| `k3s_kubelet_eviction_hard` | The kubelet's hard-eviction list, e.g. `memory.available<2Gi,...`. Replaces the kubelet's whole default list. Free memory counts the whole machine, so this evicts pods when something else needs the memory. |
+| `k3s_max_pods` | Most pods on the node (kubelet default 110). |
+| `k3s_kubelet_args` | Any other kubelet flags, without `--`. |
+| `k3s_agent_install_method` | `script` (default): the install script. `image`: k3s is already in the OS image (the Bazzite PC), so Ansible only configures it. |
+
+`host_vars/gaming-pc.yml` lets any workload run on the gaming PC and labels
+it `homelab/part-time=true`, so workloads that shouldn't be interrupted can
+avoid it. To make pods opt in instead, give it a taint (`k3s_node_taints`).
+The limits apply to
+agents only. When firewalld is running on an agent, the playbook opens the
+ports k3s needs there (`k3s_agent_firewalld`); the Debian nodes don't run it.
+
 ## The join token and 1Password
 
 Every server and agent joins the cluster with one shared token. It lives in
@@ -347,6 +389,8 @@ If a host firewall is on, open these between nodes (see the
   it to the end of the `k3s_server` list so it joins the existing cluster.
 - **Removing a node.** `kubectl drain` and `kubectl delete node` it, then
   `ansible-playbook playbooks/reset.yml -e confirm_reset=yes --limit <host>`.
+  On the Bazzite PC this stops k3s and deletes its data, but k3s stays in the
+  image; rebase back to stock Bazzite to drop it.
 - **reset.yml** without `--limit` wipes the whole cluster and its data.
 - Validated with `ansible-lint` (production profile) and `--syntax-check`.
   It hasn't been run against real machines yet.
@@ -354,3 +398,7 @@ If a host firewall is on, open these between nodes (see the
   Mac programs it calls (`test/fake-mac/`), in a scratch copy of the repo,
   and checks each step: what it writes, what it refuses, and that saying no
   changes nothing. It needs zsh, ssh-keygen and ansible-core.
+- `test/agent-config-test.sh` renders the agent config and checks that an
+  ordinary agent's is the same as on `main`, that the gaming PC's settings
+  give the right reservations, and that the CPU cap script works with either
+  cgroup driver. It needs ansible-core and git.

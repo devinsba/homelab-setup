@@ -1,0 +1,39 @@
+---
+# The Bazzite gaming PC as a part-time k3s worker (bazzite/README.md).
+# These settings only take effect once a host named gaming-pc is listed under
+# k3s_agent in hosts.yml. Rename this file if you give it another name there.
+
+# The PC's SSH user is ADMIN_USER from installer/config.env (brian), the same
+# as the other nodes, with your GitHub keys built into its image.
+
+# k3s is built into the PC's Bazzite image, so Ansible doesn't install it.
+k3s_agent_install_method: image
+
+# The share of the PC the cluster gets. Pods together get at most this much;
+# the rest is kept for the desktop and games. Pick numbers that suit the
+# machine: `nproc` and `free -m` on the PC show what it has.
+k3s_pod_cpu_limit: 4
+k3s_pod_memory_limit_mb: 8192
+
+# Evict pods when the whole PC has under 2 GiB free, so a game that needs the
+# memory gets it. The scheduler then offers pods the memory limit minus these
+# 2 GiB. This replaces the kubelet's default list, so the disk thresholds
+# below are its defaults, kept as they were.
+k3s_kubelet_eviction_hard: "memory.available<2Gi,nodefs.available<10%,imagefs.available<15%,nodefs.inodesFree<5%"
+
+# Any workload may run here while the PC is up, like on the other workers:
+# no taint, so nothing has to opt in. When the PC sleeps or is off, its pods
+# move to other nodes after about 5 minutes. The part-time label lets a
+# workload that shouldn't be interrupted stay off the PC:
+#   affinity:
+#     nodeAffinity:
+#       requiredDuringSchedulingIgnoredDuringExecution:
+#         nodeSelectorTerms:
+#           - matchExpressions:
+#               - key: homelab/part-time
+#                 operator: DoesNotExist
+# or one that should prefer it ask for it with a nodeSelector.
+k3s_node_labels:
+  - node-role.homelab/worker=true
+  - homelab/part-time=true
+k3s_node_taints: []
