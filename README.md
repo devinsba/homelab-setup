@@ -3,6 +3,15 @@
 Ansible for standing up the homelab: a highly available [k3s](https://k3s.io)
 cluster that the rest of the self-hosted software factory runs on.
 
+> **Forked this repo? Change who it lets in first.** It's set up for its
+> owner: every node, and the Bazzite gaming PC image, accepts SSH from the
+> public keys of the GitHub account in `installer/config.env`
+> (`GITHUB_KEYS_USER`), for the system user `ADMIN_USER`. Left as they are,
+> they let the original owner log in to your machines. Set both to your own
+> GitHub account and user name, and set `INSTALLED_IMAGE` in
+> `bazzite/config.env` to `ghcr.io/<your account>/bazzite-k3s:latest`, the
+> image your PC should update from.
+
 ## Start here: `./setup.zsh`
 
 On your Mac, from the repo folder:
@@ -249,8 +258,10 @@ unless you set them, so the other nodes are unchanged.
 | `k3s_kubelet_args` | Any other kubelet flags, without `--`. |
 | `k3s_agent_install_method` | `script` (default): the install script. `image`: k3s is already in the OS image (the Bazzite PC), so Ansible only configures it. |
 
-Keep pods off such a machine unless they ask for it with a taint
-(`k3s_node_taints`), as `host_vars/gaming-pc.yml` does. The limits apply to
+`host_vars/gaming-pc.yml` lets any workload run on the gaming PC and labels
+it `homelab/part-time=true`, so workloads that shouldn't be interrupted can
+avoid it. To make pods opt in instead, give it a taint (`k3s_node_taints`).
+The limits apply to
 agents only. When firewalld is running on an agent, the playbook opens the
 ports k3s needs there (`k3s_agent_firewalld`); the Debian nodes don't run it.
 

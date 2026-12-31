@@ -21,16 +21,19 @@ k3s_pod_memory_limit_mb: 8192
 # below are its defaults, kept as they were.
 k3s_kubelet_eviction_hard: "memory.available<2Gi,nodefs.available<10%,imagefs.available<15%,nodefs.inodesFree<5%"
 
-# Only pods that ask for it run here: anything else stays on the always-on
-# nodes. To opt a workload in, give it this toleration and, to pin it here,
-# a nodeSelector for the label:
-#   tolerations:
-#     - key: homelab/part-time
-#       operator: Exists
-#       effect: NoSchedule
-#   nodeSelector:
-#     homelab/part-time: "true"
+# Any workload may run here while the PC is up, like on the other workers:
+# no taint, so nothing has to opt in. When the PC sleeps or is off, its pods
+# move to other nodes after about 5 minutes. The part-time label lets a
+# workload that shouldn't be interrupted stay off the PC:
+#   affinity:
+#     nodeAffinity:
+#       requiredDuringSchedulingIgnoredDuringExecution:
+#         nodeSelectorTerms:
+#           - matchExpressions:
+#               - key: homelab/part-time
+#                 operator: DoesNotExist
+# or one that should prefer it ask for it with a nodeSelector.
 k3s_node_labels:
+  - node-role.homelab/worker=true
   - homelab/part-time=true
-k3s_node_taints:
-  - homelab/part-time=true:NoSchedule
+k3s_node_taints: []

@@ -9,14 +9,14 @@
 # Linux container. This script itself needs an x86_64 Linux machine with
 # podman, as root, since bootc-image-builder needs that:
 #
-#   sudo podman login ghcr.io          # once, with a read:packages token
 #   sudo bazzite/build-iso.sh          # writes out/bazzite-k3s-install.iso
 #
 # Then write it to a USB stick with installer/write-usb.zsh on your Mac.
 # See bazzite/README.md.
 set -euo pipefail
 
-image=ghcr.io/devinsba/bazzite-k3s:latest
+# The image the PC runs and updates from: INSTALLED_IMAGE in config.env.
+image=$(sed -n 's/^INSTALLED_IMAGE=//p' "$(dirname "$0")/config.env" 2>/dev/null | tail -1 | tr -d "\"'")
 out=$(pwd)/out
 pull=true
 builder=quay.io/centos-bootc/bootc-image-builder:latest
@@ -25,17 +25,18 @@ usage() {
 	cat <<'USAGE'
 Usage: sudo build-iso.sh [--image REF] [--out DIR] [--no-pull]
 
-  --image REF   image to install (default ghcr.io/devinsba/bazzite-k3s:latest)
+  --image REF   image to install (default INSTALLED_IMAGE in config.env)
   --out DIR     where to write the ISO (default ./out)
   --no-pull     use REF as it is in root's podman storage, without pulling
                 (for an image you built here)
   --installed-image REF
                 image the installed PC updates from (default: --image, or
-                ghcr.io/devinsba/bazzite-k3s:latest with --no-pull)
+                INSTALLED_IMAGE in config.env with --no-pull)
 USAGE
 }
 
 installed=
+default_image=$image
 while (( $# )); do
 	case $1 in
 		--image) image=${2:?--image needs a value}; shift ;;
@@ -48,8 +49,9 @@ while (( $# )); do
 	shift
 done
 if [[ -z $installed ]]; then
-	if [[ $pull == true ]]; then installed=$image; else installed=ghcr.io/devinsba/bazzite-k3s:latest; fi
+	if [[ $pull == true ]]; then installed=$image; else installed=$default_image; fi
 fi
+[[ -n $image && -n $installed ]] || { echo "error: no image: give --image, or set INSTALLED_IMAGE in config.env" >&2; exit 2; }
 
 die() { echo "error: $*" >&2; exit 1; }
 [[ $(id -u) == 0 ]] || die "run it with sudo: bootc-image-builder needs root's podman"
@@ -64,7 +66,7 @@ trap 'rm -rf "$work"' EXIT
 if [[ $pull == true ]]; then
 	echo "Pulling $image..."
 	podman pull "$image" ||
-		die "couldn't pull $image. For the private image, run sudo podman login ghcr.io first, with a GitHub token that has read:packages"
+		die "couldn't pull $image. Has the workflow pushed it, and is the package public (bazzite/README.md)?"
 else
 	podman image exists "$image" || die "$image isn't in root's podman storage"
 fi

@@ -74,8 +74,8 @@ stick with `installer/write-usb.zsh`, which asks which drive, shows what's on
 it, and checks what it wrote. `--no-usb` only builds; write it later with
 `installer/write-usb.zsh bazzite/out/bazzite-k3s-install.iso`.
 
-The ISO is a complete, offline installer (several GB): the install needs no
-network. It's built with bootc-image-builder and installs with Anaconda,
+The ISO is a complete, offline installer, about 6 GB, so it needs a USB
+stick of 8 GB or more. The install itself needs no network. It's built with bootc-image-builder and installs with Anaconda,
 Bazzite's own installer program.
 
 What it needs:
@@ -89,15 +89,15 @@ What it needs:
   they run emulated. Turn on Docker Desktop's "Use Rosetta for x86_64/amd64
   emulation on Apple Silicon" (Settings, General), which runs them at a fair
   fraction of native speed; without it, QEMU emulation is many times slower.
-  On GitHub's x86_64 machines the image takes about 5 minutes; expect the
-  whole thing to take somewhere around an hour on the Mac, mostly the
-  installer step, though I haven't timed it there.
+  On GitHub's x86_64 machines the whole build takes about 30 minutes, most
+  of it the installer step. Emulated on the Mac, expect several times that,
+  a couple of hours or so; I haven't timed it there.
 - Internet, for the Bazzite base image, k3s, the k3s SELinux package, your
   GitHub keys, and Fedora's packages for the installer itself.
 
 On an x86_64 Linux machine (a Debian node, say), `sudo bazzite/build-iso.sh`
-does the installer step from the image on ghcr.io instead, without emulation;
-see the top of that script.
+does the installer step from the public image on ghcr.io instead, without
+emulation; see the top of that script.
 
 ## 2. Install it on the PC
 
@@ -118,9 +118,9 @@ its only disk, that goes; Bazzite's docs cover installing alongside it.
 
 ### A PC that already runs Bazzite
 
-No installer needed: switch it to the image on ghcr.io (after step 3 below,
-and with `BASE_IMAGE` set to the variant it runs now, which `rpm-ostree
-status` shows):
+No installer needed: switch it to the image on ghcr.io (once it's public,
+step 3 below, and with `BASE_IMAGE` set to the variant it runs now, which
+`rpm-ostree status` shows):
 
 ```sh
 sudo rpm-ostree rebase ostree-unverified-registry:ghcr.io/devinsba/bazzite-k3s:latest
@@ -148,21 +148,16 @@ pushing or keeping anything. A build takes a while, and the repo is private,
 so these runs count against your GitHub Actions minutes. You can also start
 one from the Actions tab ("Bazzite image", Run workflow).
 
-The image is private like the repo, so the PC needs a token to download it.
-Create a GitHub personal access token (classic) with only the
-`read:packages` scope, then on the PC:
+**Make the image public, once.** The first push creates the `bazzite-k3s`
+package as private, like the repo, and GitHub has no way for the workflow to
+change that. After the first build on `main`, open the package on GitHub
+(your profile, Packages, `bazzite-k3s`), then Package settings, Change
+visibility, Public. Then the PC downloads updates with no token or login.
+The image holds nothing secret: your public SSH keys and the user name are
+in it, and the cluster's join token is only written later, by Ansible.
 
-```sh
-sudo podman login --authfile /etc/ostree/auth.json ghcr.io -u devinsba
-# paste the token as the password
-```
-
-Bazzite's updater reads that file: it downloads new images in the
-background, and the PC switches on the next reboot. Without the token the PC
-keeps running fine, it just doesn't update. If you'd rather not keep a token
-on the PC, you can make the `bazzite-k3s` package public in its settings on
-GitHub instead; the image holds no secrets (your public SSH keys aside; the
-join token is only written later, by Ansible).
+Bazzite's updater downloads new images in the background, and the PC
+switches on the next reboot.
 
 ### Going back
 
@@ -205,7 +200,8 @@ already there.
    `./setup.zsh nodes` keeps it when it rewrites the file later.
 
 2. Look over `inventory/homelab/host_vars/gaming-pc.yml`. It already says the
-   PC's k3s comes from its image, and gives the cluster 4 CPUs and 8 GiB.
+   PC's k3s comes from its image, gives the cluster 4 CPUs and 8 GiB, and
+   lets any workload run there.
    Change the numbers to suit the machine (`nproc` and `free -m` on the PC
    show what it has).
 
@@ -234,29 +230,28 @@ of a machine" for all of them):
 - **Eviction** (`memory.available<2Gi`): if the whole PC gets down to 2 GiB
   free, for example because a game wants the memory, the kubelet evicts pods
   until it's back.
-- **Only invited pods.** The PC is tainted `homelab/part-time=true:NoSchedule`
-  and labelled `homelab/part-time=true`. Nothing runs here unless it has the
-  toleration; add the nodeSelector as well to pin a workload here:
+- **Any workload, while it's up.** The PC has no taint, so pods schedule
+  here like on the other workers, without opting in. It has the same
+  `node-role.homelab/worker=true` label, plus `homelab/part-time=true`, which
+  a workload that shouldn't be interrupted can use to stay off it:
 
   ```yaml
   spec:
-    tolerations:
-      - key: homelab/part-time
-        operator: Exists
-        effect: NoSchedule
-    nodeSelector:
-      homelab/part-time: "true"
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: homelab/part-time
+                  operator: DoesNotExist
   ```
-
-  It doesn't get the `node-role.homelab/worker=true` label the always-on
-  agents have, so anything pinned to those stays off the PC.
 
 Not shared or limited: the **GPU** (pods can't use it; that would need the
 NVIDIA or AMD device plugin, and isn't set up), **disk and network
 bandwidth** (no limits), and the PC's **power state**. When the PC sleeps or
 is off, the node shows NotReady, and after about 5 minutes its pods are moved
-to other nodes (if they tolerate those). Keep anything that must stay up off
-the PC.
+to other nodes. Keep anything that must stay up off the PC with the affinity
+above.
 
 To give the cluster more or less, change the numbers and run the playbook
 again; k3s restarts with the new limits, and running pods carry on unless
@@ -276,7 +271,8 @@ it be; an agent a release or two older than the servers still works.
 Nothing here has run on the PC, or on a Mac. GitHub Actions builds the image
 on the pull request (Bazzite stable, k3s v1.36.7+k3s1, k3s-selinux 1.6) and
 `bootc container lint` passes; it also builds the installer ISO the same way
-`build-iso.zsh` does (Docker with podman inside), natively on x86_64. Also
+`build-iso.zsh` does (Docker with podman inside), natively on x86_64: 6 GB,
+about 30 minutes. Also
 checked: `ansible-lint` (production profile), `--syntax-check`, shellcheck
 on the scripts, `build-iso.zsh` against a stand-in Docker, and
 `test/agent-config-test.sh` (the config each kind of node gets, and the CPU

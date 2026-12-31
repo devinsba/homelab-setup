@@ -82,7 +82,9 @@ grep -qxF -- "- system-reserved=cpu=${want_cpu}m,memory=${want_mem}Mi" "$cfg" &&
 grep -qxF -- "- fail-swap-on=false" "$cfg" && pass "kubelet accepts the PC's zram swap" || flunk "no fail-swap-on=false"
 grep -qF -- "- eviction-hard=memory.available<2Gi," "$cfg" && pass "eviction threshold passed through" || flunk "no eviction-hard"
 grep -qxF "selinux: true" "$cfg" && pass "SELinux on" || flunk "selinux not set"
-grep -qxF -- "- homelab/part-time=true:NoSchedule" "$cfg" && pass "part-time taint set" || flunk "no part-time taint"
+grep -qxF -- "- homelab/part-time=true" "$cfg" && pass "part-time label set" || flunk "no part-time label"
+grep -qxF -- "- node-role.homelab/worker=true" "$cfg" && pass "worker label set" || flunk "no worker label"
+grep -qxF "node-taint: []" "$cfg" && pass "no taint: workloads needn't opt in" || flunk "the PC is tainted"
 grep -qF "token: test-token" "$cfg" && pass "token still there" || flunk "token missing"
 
 # --- 3. The CPU cap script -----------------------------------------------------
