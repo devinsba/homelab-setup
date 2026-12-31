@@ -3,8 +3,8 @@
 # These settings only take effect once a host named gaming-pc is listed under
 # k3s_agent in hosts.yml. Rename this file if you give it another name there.
 
-# The PC's own SSH user, if it isn't the ansible_user every other node uses.
-# ansible_user: brian
+# The PC's SSH user is ADMIN_USER from installer/config.env (brian), the same
+# as the other nodes, with your GitHub keys built into its image.
 
 # k3s is built into the PC's Bazzite image, so Ansible doesn't install it.
 k3s_agent_install_method: image

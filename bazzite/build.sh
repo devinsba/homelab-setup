@@ -12,6 +12,10 @@ set -euxo pipefail
 	exit 1
 }
 
+: "${ADMIN_USER:?Set ADMIN_USER, the SSH user}"
+: "${GITHUB_KEYS_USER:?Set GITHUB_KEYS_USER, the GitHub account whose keys it accepts}"
+[[ $ADMIN_USER =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "ADMIN_USER=$ADMIN_USER isn't a user name" >&2; exit 1; }
+
 cp -avf /ctx/system_files/. /
 
 # --- SELinux policy for k3s ----------------------------------------------------
@@ -59,8 +63,19 @@ rm -f /usr/bin/k3s-agent-uninstall.sh
 /usr/bin/k3s --version | grep -F "k3s version ${K3S_VERSION} " >/dev/null
 
 # --- Remote management ---------------------------------------------------------
-# Ansible logs in over SSH. sshd only takes keys (see
-# /etc/ssh/sshd_config.d/40-homelab.conf).
+# Ansible logs in over SSH, as ADMIN_USER, with your GitHub account's public
+# keys, like the Debian nodes. They live in the image, so a fresh install
+# accepts them with nothing to set up; sshd reads them as well as the user's
+# own ~/.ssh/authorized_keys (/etc/ssh/sshd_config.d/40-homelab.conf), and
+# only takes keys. New keys arrive with the next image.
+curl -fsSL --retry 3 -o /tmp/keys "https://github.com/${GITHUB_KEYS_USER}.keys"
+grep -Eq '^(ssh-|ecdsa-|sk-)' /tmp/keys || {
+	echo "https://github.com/${GITHUB_KEYS_USER}.keys has no SSH keys; the PC would be unreachable over SSH" >&2
+	exit 1
+}
+install -d -m 0755 /usr/share/homelab/authorized_keys
+install -m 0644 /tmp/keys "/usr/share/homelab/authorized_keys/${ADMIN_USER}"
+echo "SSH: $(grep -c . /tmp/keys) key(s) from GitHub user ${GITHUB_KEYS_USER} for ${ADMIN_USER}"
 systemctl enable sshd.service
 
 # --- Tidy up -------------------------------------------------------------------

@@ -19,6 +19,7 @@ on:
       - bazzite/**
       - .github/workflows/bazzite-image.yml
       - inventory/homelab/group_vars/all/main.yml
+      - installer/config.env
   pull_request:
     paths:
       - bazzite/**
@@ -28,12 +29,8 @@ on:
   workflow_dispatch:
 
 env:
-  # Must be the Bazzite variant the PC runs now (rpm-ostree status shows it):
-  #   ghcr.io/ublue-os/bazzite:stable              AMD or Intel graphics, KDE
-  #   ghcr.io/ublue-os/bazzite-gnome:stable        AMD or Intel graphics, GNOME
-  #   ghcr.io/ublue-os/bazzite-nvidia-open:stable  NVIDIA (RTX 20 series and newer), KDE
-  #   ghcr.io/ublue-os/bazzite-gnome-nvidia-open:stable  NVIDIA, GNOME
-  BASE_IMAGE: ghcr.io/ublue-os/bazzite:stable
+  # The Bazzite variant and the SSH user and keys come from bazzite/config.env
+  # and installer/config.env.
   IMAGE_NAME: bazzite-k3s
 
 concurrency:
@@ -67,8 +64,19 @@ jobs:
             exit 1
           fi
 
-          base_digest=$(skopeo inspect --retry-times 3 --format '{{.Digest}}' "docker://${BASE_IMAGE}")
-          recipe="${BASE_IMAGE}@${base_digest} k3s=${k3s} files=$(git rev-parse HEAD:bazzite)"
+          setting() { sed -n "s/^$2=//p" "$1" | tail -1 | tr -d "\"'"; }
+          base_image=$(setting bazzite/config.env BASE_IMAGE)
+          installed_image=$(setting bazzite/config.env INSTALLED_IMAGE)
+          admin_user=$(setting installer/config.env ADMIN_USER)
+          keys_user=$(setting installer/config.env GITHUB_KEYS_USER)
+          for v in base_image installed_image admin_user keys_user; do
+            [[ -n ${!v} ]] || { echo "::error::$v isn't set in bazzite/config.env or installer/config.env"; exit 1; }
+          done
+
+          base_digest=$(skopeo inspect --retry-times 3 --format '{{.Digest}}' "docker://${base_image}")
+          # The SSH keys are baked in, so a new key on GitHub means a new image.
+          keys=$(curl -fsSL --retry 3 "https://github.com/${keys_user}.keys" | sha256sum | cut -c1-12)
+          recipe="${base_image}@${base_digest} k3s=${k3s} files=$(git rev-parse HEAD:bazzite) ssh=${admin_user}:${keys_user}:${keys}"
 
           skip=false
           if [[ $GITHUB_EVENT_NAME == schedule ]]; then
@@ -83,7 +91,11 @@ jobs:
           {
             echo "image=${image}"
             echo "k3s=${k3s}"
-            echo "base=${BASE_IMAGE%:*}@${base_digest}"
+            echo "base=${base_image%:*}@${base_digest}"
+            echo "base_tag=${base_image}"
+            echo "installed_image=${installed_image}"
+            echo "admin_user=${admin_user}"
+            echo "keys_user=${keys_user}"
             echo "recipe=${recipe}"
             echo "skip=${skip}"
             echo "date_tag=$(date -u +%Y%m%d)"
@@ -100,6 +112,8 @@ jobs:
           IMAGE: ${{ steps.plan.outputs.image }}
           BASE: ${{ steps.plan.outputs.base }}
           K3S: ${{ steps.plan.outputs.k3s }}
+          ADMIN_USER: ${{ steps.plan.outputs.admin_user }}
+          KEYS_USER: ${{ steps.plan.outputs.keys_user }}
           RECIPE: ${{ steps.plan.outputs.recipe }}
           SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
@@ -107,6 +121,8 @@ jobs:
           podman build \
             --build-arg "BASE_IMAGE=${BASE}" \
             --build-arg "K3S_VERSION=${K3S}" \
+            --build-arg "ADMIN_USER=${ADMIN_USER}" \
+            --build-arg "GITHUB_KEYS_USER=${KEYS_USER}" \
             --label "homelab.recipe=${RECIPE}" \
             --label "org.opencontainers.image.source=${SOURCE_URL}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
@@ -134,22 +150,32 @@ jobs:
           done
           echo "Pushed ${IMAGE}:latest and ${IMAGE}:${DATE_TAG}" >> "$GITHUB_STEP_SUMMARY"
 
-      # The installer ISO (bazzite/build-iso.sh) is several GB, more than a
-      # private repo's free Actions storage, so it's built here only to check
-      # it works, then thrown away. Build the one you use with build-iso.sh.
+      # The installer ISO is several GB, more than a private repo's free
+      # Actions storage, so it's built here only to check that it builds,
+      # the same way bazzite/build-iso.zsh builds it on a Mac (in Docker,
+      # with podman inside), then thrown away.
       - name: Check the installer ISO builds
         if: >-
           steps.plan.outputs.skip != 'true'
           && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
         env:
           IMAGE: ${{ steps.plan.outputs.image }}
+          BASE_IMAGE: ${{ steps.plan.outputs.base_tag }}
+          K3S_VERSION: ${{ steps.plan.outputs.k3s }}
+          ADMIN_USER: ${{ steps.plan.outputs.admin_user }}
+          GITHUB_KEYS_USER: ${{ steps.plan.outputs.keys_user }}
+          INSTALLED_IMAGE: ${{ steps.plan.outputs.installed_image }}
         run: |
           set -euxo pipefail
-          # bootc-image-builder reads root's podman storage.
-          podman save "${IMAGE}:latest" | sudo podman load
+          # Room for a second copy of the image inside the container.
           podman rmi "${IMAGE}:latest"
-          sudo bazzite/build-iso.sh --image "${IMAGE}:latest" --no-pull \
-            --installed-image "${IMAGE}:latest" --out "${RUNNER_TEMP}/iso"
+          mkdir -p "${RUNNER_TEMP}/iso"
+          docker run --rm --privileged \
+            -v homelab-bazzite-podman:/var/lib/containers \
+            -v "${PWD}/bazzite:/src:ro" \
+            -v "${RUNNER_TEMP}/iso:/out" \
+            -e BASE_IMAGE -e K3S_VERSION -e ADMIN_USER -e GITHUB_KEYS_USER -e INSTALLED_IMAGE \
+            quay.io/podman/stable:latest bash /src/iso-in-podman.sh
           size=$(stat -c %s "${RUNNER_TEMP}/iso/bazzite-k3s-install.iso")
           echo "Installer ISO builds: $(( size / 1024 / 1024 )) MB (not kept)" >> "$GITHUB_STEP_SUMMARY"
           sudo rm -rf "${RUNNER_TEMP}/iso"

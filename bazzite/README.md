@@ -11,174 +11,145 @@ only writes its config and starts it.
 
 ## What's in the image
 
-On top of the Bazzite image you choose (see below):
+On top of the Bazzite variant you choose (see below):
 
-- **k3s** (`/usr/bin/k3s`), the same release as the cluster: the workflow reads
-  `k3s_version` from `inventory/homelab/group_vars/all/main.yml`. The binary,
-  its systemd unit (`k3s-agent.service`) and `k3s-killall.sh` come from the
-  official install script for that release, which checks the download against
-  the release's checksums.
+- **k3s** (`/usr/bin/k3s`), the same release as the cluster (`k3s_version`
+  in `inventory/homelab/group_vars/all/main.yml`). The binary, its systemd
+  unit (`k3s-agent.service`) and `k3s-killall.sh` come from the official
+  install script for that release, which checks the download against the
+  release's checksums.
 - **k3s-selinux**, the SELinux policy k3s needs, since Bazzite runs SELinux
   enforcing. Same package the install script adds on Fedora CoreOS.
+- **Your SSH keys.** The public keys of the GitHub account in
+  `installer/config.env` (`GITHUB_KEYS_USER`, devinsba) are fetched when the
+  image is built and accepted for the user `ADMIN_USER` (brian), as on the
+  Debian nodes. Nothing to copy after installing. SSH is on, keys only, no
+  root login (`/etc/ssh/sshd_config.d/40-homelab.conf`); keys in
+  `~/.ssh/authorized_keys` work too. A key you add on GitHub reaches the PC
+  with the next image.
 - `python3-libselinux`, which Ansible needs to write files on an SELinux
-  system.
-- A NetworkManager setting that leaves k3s's pod network interfaces alone,
-  as the k3s docs recommend.
-- **SSH on**, keys only, no root login
-  (`/etc/ssh/sshd_config.d/40-homelab.conf`), so Ansible can log in.
+  system, and a NetworkManager setting that leaves k3s's pod network
+  interfaces alone, as the k3s docs recommend.
 
 The k3s agent stays off until Ansible has written
 `/etc/rancher/k3s/config.yaml`, so the image is harmless on its own.
 
 | File | What it does |
 |---|---|
-| `Containerfile` | the image: Bazzite plus `build.sh` |
-| `build.sh` | runs during the build and adds the pieces above |
-| `system_files/` | files copied into the image as they are |
-| `build-iso.sh` | builds an installer ISO from the image, on a Linux machine |
-| `../.github/workflows/bazzite-image.yml` | builds the image and pushes it to GitHub's container registry |
+| `config.env` | which Bazzite variant, and where the PC gets updates |
+| `Containerfile`, `build.sh`, `system_files/` | the image: Bazzite plus the pieces above |
+| `build-iso.zsh` | on your Mac: builds the image and an installer ISO, then writes a USB stick |
+| `iso-in-podman.sh`, `build-iso.sh` | the Linux side of that, run in a container |
+| `../.github/workflows/bazzite-image.yml` | builds the image and pushes it to ghcr.io, where the PC gets updates |
 
-## Before you start: pick the right Bazzite
+## Before you start: pick the Bazzite variant
 
-Bazzite comes in variants for the graphics card and the desktop, and the image
-here must be built on the one that suits the PC. Set `BASE_IMAGE` near the
-top of `.github/workflows/bazzite-image.yml`:
+Set `BASE_IMAGE` in `bazzite/config.env`. The variant decides the graphics
+drivers and what the PC starts into:
 
 | PC | `BASE_IMAGE` |
 |---|---|
-| AMD or Intel graphics, KDE (the default) | `ghcr.io/ublue-os/bazzite:stable` |
-| AMD or Intel graphics, GNOME | `ghcr.io/ublue-os/bazzite-gnome:stable` |
+| AMD or Intel graphics, KDE desktop (the default) | `ghcr.io/ublue-os/bazzite:stable` |
+| AMD or Intel graphics, GNOME desktop | `ghcr.io/ublue-os/bazzite-gnome:stable` |
 | NVIDIA RTX 20 series or newer, KDE | `ghcr.io/ublue-os/bazzite-nvidia-open:stable` |
 | NVIDIA RTX 20 series or newer, GNOME | `ghcr.io/ublue-os/bazzite-gnome-nvidia-open:stable` |
+| AMD or Intel, starts in Steam Gaming Mode | `ghcr.io/ublue-os/bazzite-deck:stable` |
+| NVIDIA, starts in Steam Gaming Mode | `ghcr.io/ublue-os/bazzite-deck-nvidia:stable` |
 
-For an older NVIDIA card, or if unsure, the download page on
-[bazzite.gg](https://bazzite.gg) asks about your hardware and names the
-variant. If the PC already runs Bazzite, `rpm-ostree status` shows which one
-(the line under `●`): use that, since switching to another variant swaps the
-desktop or the graphics drivers.
+The `-deck` variants are what Bazzite suggests for a living-room PC on a TV
+(HTPC) or a handheld: they start in Steam's full-screen Gaming Mode, with the
+desktop one menu away. The others start at the desktop. For an older NVIDIA
+card, or if unsure, the download page on [bazzite.gg](https://bazzite.gg)
+asks about your hardware and names the variant.
 
-## 1. Build the image
-
-Merge this into `main`. GitHub Actions then builds the image and pushes it as
-`ghcr.io/devinsba/bazzite-k3s:latest` (plus a dated tag, like `:20261231`).
-
-After that it builds again:
-
-- when anything in `bazzite/` or the workflow changes on `main`
-- when `k3s_version` changes, so the PC follows cluster upgrades
-- once a day, but only if Bazzite has published a new base image. Unchanged
-  days stop after a few seconds. This is how the PC keeps getting Bazzite's
-  own updates.
-
-Pull requests build the image, and the installer ISO from it, to check them,
-without pushing or keeping anything. You can
-also start a build from the repo's Actions tab ("Bazzite image", Run
-workflow).
-
-A build takes a while (the Bazzite image is several GB). The repo is private,
-so these runs count against your GitHub Actions minutes.
-
-To build on the PC itself instead (no GitHub involved), from a copy of this
-repo there:
+## 1. Build the installer on your Mac
 
 ```sh
-sudo podman build \
-  --build-arg BASE_IMAGE=ghcr.io/ublue-os/bazzite:stable \
-  --build-arg K3S_VERSION=v1.36.7+k3s1 \
-  -t localhost/bazzite-k3s:latest -f bazzite/Containerfile bazzite
-sudo bootc switch --transport containers-storage localhost/bazzite-k3s:latest
+bazzite/build-iso.zsh
 ```
 
-With a local build the PC doesn't update itself: rebuild and switch again for
-Bazzite or k3s updates.
+It builds the image (Bazzite plus everything above) and an installer ISO from
+it, `bazzite/out/bazzite-k3s-install.iso`, then offers to write it to a USB
+stick with `installer/write-usb.zsh`, which asks which drive, shows what's on
+it, and checks what it wrote. `--no-usb` only builds; write it later with
+`installer/write-usb.zsh bazzite/out/bazzite-k3s-install.iso`.
+
+The ISO is a complete, offline installer (several GB): the install needs no
+network. It's built with bootc-image-builder and installs with Anaconda,
+Bazzite's own installer program.
+
+What it needs:
+
+- **Docker** (Docker Desktop, OrbStack or Colima), and about 50 GB free in
+  Docker's disk (Docker Desktop: Settings, Resources). Everything runs in a
+  Linux container, with podman inside it. The Bazzite base image stays in the
+  Docker volume `homelab-bazzite-podman`, so a second build skips that
+  download; `docker volume rm homelab-bazzite-podman` gives the space back.
+- **Time.** The image and the builder are x86_64, so on an Apple Silicon Mac
+  they run emulated. Turn on Docker Desktop's "Use Rosetta for x86_64/amd64
+  emulation on Apple Silicon" (Settings, General), which runs them at a fair
+  fraction of native speed; without it, QEMU emulation is many times slower.
+  On GitHub's x86_64 machines the image takes about 5 minutes; expect the
+  whole thing to take somewhere around an hour on the Mac, mostly the
+  installer step, though I haven't timed it there.
+- Internet, for the Bazzite base image, k3s, the k3s SELinux package, your
+  GitHub keys, and Fedora's packages for the installer itself.
+
+On an x86_64 Linux machine (a Debian node, say), `sudo bazzite/build-iso.sh`
+does the installer step from the image on ghcr.io instead, without emulation;
+see the top of that script.
 
 ## 2. Install it on the PC
 
-There are two ways onto a PC that doesn't run Bazzite yet. Both end with the
-same system, updating from the image on ghcr.io.
+The installer erases whatever disk you install to. If the PC has Windows on
+its only disk, that goes; Bazzite's docs cover installing alongside it.
 
-- **A. Stock Bazzite, then switch** (what I'd do): install Bazzite from its
-  own installer, then switch it to the homelab image with one command.
-  Bazzite's installer sets up Secure Boot for you, and it's the path Bazzite
-  tests.
-- **B. Your own installer**: an installer USB with the homelab image already
-  in it, built with `build-iso.sh`. One install, but Secure Boot needs a few
-  extra steps afterwards, and you need an x86_64 Linux machine (one of the
-  Debian nodes is fine) to build it.
+1. In the PC's firmware settings, turn **Secure Boot off** for now. Bazzite's
+   kernel is signed with Universal Blue's key, which the PC doesn't know yet.
+2. Boot from the stick (the boot menu key is often F12, F11 or Esc) and
+   install. **Name the user `brian`** (`ADMIN_USER`): that's the user your
+   SSH keys are for, and the one Ansible logs in as.
+3. After the first boot, set up Secure Boot as Bazzite's docs describe: run
+   `ujust enroll-secure-boot-key` and type `universalblue` (nothing shows as
+   you type), reboot, choose **Enroll MOK** on the blue screen and type it
+   again, then turn Secure Boot back on in the firmware. (Or leave Secure Boot
+   off.)
+4. `k3s --version` should print the cluster's version.
 
-Either way the installer erases whatever disk you install to. If the PC has
-Windows on its only disk, that goes; Bazzite's docs cover installing
-alongside it.
+### A PC that already runs Bazzite
 
-### A. Stock Bazzite, then switch
+No installer needed: switch it to the image on ghcr.io (after step 3 below,
+and with `BASE_IMAGE` set to the variant it runs now, which `rpm-ostree
+status` shows):
 
-1. Download the installer ISO from [bazzite.gg](https://bazzite.gg), choosing
-   the same variant as `BASE_IMAGE`.
-2. Write it to a USB stick from your Mac with the repo's writer, which asks
-   which drive, shows what's on it, and checks what it wrote:
+```sh
+sudo rpm-ostree rebase ostree-unverified-registry:ghcr.io/devinsba/bazzite-k3s:latest
+systemctl reboot
+```
 
-   ```sh
-   installer/write-usb.zsh ~/Downloads/<the Bazzite ISO>
-   ```
+Games, Flatpaks, the home folder and settings stay; only the OS image
+changes. Your user there must be `brian` for the built-in SSH keys, or add
+your key to `~/.ssh/authorized_keys`.
 
-   (Its last line, about the USB stick erasing a disk, is about the Debian
-   installer. Bazzite's installer asks before it touches a disk.)
-3. Boot the PC from the stick (the firmware's boot menu key is often F12, F11
-   or Esc) and install. After the install, the PC shows a blue MokManager
-   screen: choose **Enroll MOK** and type `universalblue` (nothing shows as
-   you type). That lets Bazzite boot with Secure Boot on.
-4. In Bazzite, let it download the private image (step 3 below), then
-   switch:
+## 3. Updates: GitHub builds the image, the PC pulls it
 
-   ```sh
-   sudo rpm-ostree rebase ostree-unverified-registry:ghcr.io/devinsba/bazzite-k3s:latest
-   systemctl reboot
-   ```
+The installed PC updates from `ghcr.io/devinsba/bazzite-k3s:latest`
+(`INSTALLED_IMAGE` in `config.env`), which the GitHub workflow builds once
+this is merged into `main`. It builds again:
 
-   After the reboot, `k3s --version` should print the cluster's version. The
-   switch keeps your games, Flatpaks, home folder and settings; only the OS
-   image changes, and Bazzite's own updater follows the new one from now on.
+- when anything in `bazzite/`, `installer/config.env` or the workflow
+  changes on `main`
+- when `k3s_version` changes, so the PC follows cluster upgrades
+- once a day, but only if Bazzite has published a new base image or your
+  GitHub keys changed. Unchanged days stop after a few seconds.
 
-This is also the way for a PC that already runs Bazzite: skip to step 4.
+Pull requests build the image and the installer ISO to check them, without
+pushing or keeping anything. A build takes a while, and the repo is private,
+so these runs count against your GitHub Actions minutes. You can also start
+one from the Actions tab ("Bazzite image", Run workflow).
 
-### B. Your own installer
-
-1. Merge first, so the image is on ghcr.io.
-2. On an x86_64 Linux machine with plenty of free disk space (the ISO alone
-   is several GB), with podman (`sudo apt install podman` on Debian), log in
-   to ghcr.io with the token from step 3 and build. From a Debian node, for
-   example:
-
-   ```sh
-   scp bazzite/build-iso.sh brian@node-xxxxxx.local:
-   ssh brian@node-xxxxxx.local
-   sudo apt install podman
-   sudo podman login ghcr.io -u devinsba    # the read:packages token
-   sudo ./build-iso.sh                       # writes out/bazzite-k3s-install.iso
-   ```
-
-   It builds an Anaconda installer (the same kind Bazzite uses) with
-   bootc-image-builder, and points the installed system at
-   `ghcr.io/devinsba/bazzite-k3s:latest` for its updates.
-3. Copy it to your Mac and write it to a USB stick (the writer checks the
-   `.sha512` that comes with it):
-
-   ```sh
-   scp 'brian@node-xxxxxx.local:out/bazzite-k3s-install.iso*' ~/Downloads/
-   installer/write-usb.zsh ~/Downloads/bazzite-k3s-install.iso
-   ```
-
-4. In the PC's firmware settings, turn **Secure Boot off** for now, then boot
-   from the stick and install.
-5. In the new system, let it download updates (step 3 below), then set up
-   Secure Boot as Bazzite's docs describe: run `ujust enroll-secure-boot-key`
-   and type `universalblue`, reboot, choose **Enroll MOK** on the blue screen
-   and type it again, then turn Secure Boot back on in the firmware.
-
-## 3. Let the PC download the image
-
-The repo is private, so its image is private too, and the PC needs a token to
-pull it. Create a GitHub personal access token (classic) with only the
+The image is private like the repo, so the PC needs a token to download it.
+Create a GitHub personal access token (classic) with only the
 `read:packages` scope, then on the PC:
 
 ```sh
@@ -186,16 +157,17 @@ sudo podman login --authfile /etc/ostree/auth.json ghcr.io -u devinsba
 # paste the token as the password
 ```
 
-The PC's updates read that file. If you'd rather not keep a token on the PC,
-you can make the `bazzite-k3s` package public in its settings on GitHub
-instead; the image holds no secrets (the join token is only written later, by
-Ansible).
+Bazzite's updater reads that file: it downloads new images in the
+background, and the PC switches on the next reboot. Without the token the PC
+keeps running fine, it just doesn't update. If you'd rather not keep a token
+on the PC, you can make the `bazzite-k3s` package public in its settings on
+GitHub instead; the image holds no secrets (your public SSH keys aside; the
+join token is only written later, by Ansible).
 
 ### Going back
 
 The image isn't signed, hence `unverified`. `rpm-ostree rollback` returns to
-the previous image, or switch back to stock Bazzite (with your variant's
-name):
+the previous image, or switch to stock Bazzite (with your variant's name):
 
 ```sh
 sudo rpm-ostree rebase ostree-image-signed:docker://ghcr.io/ublue-os/bazzite:stable
@@ -207,18 +179,16 @@ On the PC:
 
 1. **Name it.** The node joins under this name:
    `sudo hostnamectl set-hostname gaming-pc`
-2. **Your SSH key.** The image only accepts keys. Add the same keys the Debian
-   nodes get (`GITHUB_KEYS_USER` in `installer/config.env`):
-   `curl -fsSL https://github.com/devinsba.keys >> ~/.ssh/authorized_keys`
-3. **sudo.** The Debian nodes let Ansible use sudo without a password. On the
+2. **sudo.** The Debian nodes let Ansible use sudo without a password. On the
    PC, either add `-K` (`--ask-become-pass`) whenever a playbook includes it,
    or allow it the same way:
-   `echo "$USER ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/homelab-ansible`
+   `echo "brian ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/homelab-ansible`
    Without one of these, `site.yml` (and `./setup.zsh cluster`) stop at the PC.
-4. **A fixed address.** Give the PC a DHCP reservation in your router, like
+3. **A fixed address.** Give the PC a DHCP reservation in your router, like
    the other nodes.
 
-Check from your Mac: `ssh <user>@<pc-address> sudo true`.
+Check from your Mac: `ssh brian@<pc-address> sudo true`. The SSH keys are
+already there.
 
 ## 5. Join the cluster
 
@@ -237,8 +207,7 @@ Check from your Mac: `ssh <user>@<pc-address> sudo true`.
 2. Look over `inventory/homelab/host_vars/gaming-pc.yml`. It already says the
    PC's k3s comes from its image, and gives the cluster 4 CPUs and 8 GiB.
    Change the numbers to suit the machine (`nproc` and `free -m` on the PC
-   show what it has). If your user on the PC isn't the `ansible_user` the
-   other nodes use, set `ansible_user` there too.
+   show what it has).
 
 3. Join it:
 
@@ -295,25 +264,23 @@ they no longer fit the smaller share. To stop
 sharing altogether, see "Removing a node" in the main README; `reset.yml`
 knows that the PC's k3s is in its image.
 
-## Updates
+## Upgrading k3s
 
-- **Bazzite updates** arrive like before: Bazzite's updater downloads the new
-  image in the background and the PC switches to it on the next reboot.
-- **k3s upgrades**: change `k3s_version` and merge. The workflow rebuilds the
-  image, and the PC picks it up with its next update and reboot (or
-  `sudo rpm-ostree upgrade` and reboot now). Until then `site.yml` tells you
-  the PC's k3s is behind and leaves it be; an agent a release or two older
-  than the servers still works.
+Change `k3s_version` and merge. The workflow rebuilds the image, and the PC
+picks it up with its next update and reboot (or `sudo rpm-ostree upgrade`
+and reboot now). Until then `site.yml` says the PC's k3s is behind and leaves
+it be; an agent a release or two older than the servers still works.
 
 ## Not tested yet
 
-Nothing here has run on the PC yet. The image itself builds: GitHub Actions
-built it on the pull request (Bazzite stable, k3s v1.36.7+k3s1, k3s-selinux
-1.6), and `bootc container lint` passed. Pull requests also build the
-installer ISO with `build-iso.sh`, so that much is checked, but no PC has
-booted it. Also checked: `ansible-lint` (production profile),
-`--syntax-check`, shellcheck on the scripts, and `test/agent-config-test.sh`
-(the config each kind of node gets, and the CPU cap script against stand-in
-cgroups). Not checked: pushing to ghcr.io (that only happens on `main`),
-installing or switching the PC, k3s and SELinux running on it, firewalld, and
-the CPU cap on a real kubelet.
+Nothing here has run on the PC, or on a Mac. GitHub Actions builds the image
+on the pull request (Bazzite stable, k3s v1.36.7+k3s1, k3s-selinux 1.6) and
+`bootc container lint` passes; it also builds the installer ISO the same way
+`build-iso.zsh` does (Docker with podman inside), natively on x86_64. Also
+checked: `ansible-lint` (production profile), `--syntax-check`, shellcheck
+on the scripts, `build-iso.zsh` against a stand-in Docker, and
+`test/agent-config-test.sh` (the config each kind of node gets, and the CPU
+cap script against stand-in cgroups). Not checked: the build under Rosetta
+on a Mac, booting and installing from the ISO, SSH with the built-in keys,
+pushing to ghcr.io (that only happens on `main`), k3s and SELinux running on
+the PC, firewalld, and the CPU cap on a real kubelet.

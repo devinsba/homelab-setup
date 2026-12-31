@@ -5,15 +5,15 @@
 # (k3s included) instead of stock Bazzite. The installed PC then updates from
 # the image on ghcr.io, like a PC rebased onto it.
 #
-# Runs on an x86_64 Linux machine with podman (one of the Debian nodes works:
-# sudo apt install podman), as root, since bootc-image-builder needs that.
-# Not on a Mac: the image and the builder are x86_64 Linux.
+# On a Mac, run build-iso.zsh instead: it builds the image and runs this in a
+# Linux container. This script itself needs an x86_64 Linux machine with
+# podman, as root, since bootc-image-builder needs that:
 #
 #   sudo podman login ghcr.io          # once, with a read:packages token
 #   sudo bazzite/build-iso.sh          # writes out/bazzite-k3s-install.iso
 #
-# Then copy the ISO and its .sha512 to your Mac and write it with
-# installer/write-usb.zsh. See bazzite/README.md.
+# Then write it to a USB stick with installer/write-usb.zsh on your Mac.
+# See bazzite/README.md.
 set -euo pipefail
 
 image=ghcr.io/devinsba/bazzite-k3s:latest
@@ -69,6 +69,26 @@ else
 	podman image exists "$image" || die "$image isn't in root's podman storage"
 fi
 
+# bootc-image-builder makes the installer itself (Anaconda) from the
+# distribution's own packages, and only knows where to find them for Fedora,
+# CentOS and RHEL. Bazzite calls itself "bazzite", so point it at Fedora's
+# repositories for the Fedora release the image is built on. It takes these
+# as plain URLs and doesn't check the packages' signatures; they're fetched
+# over HTTPS from Fedora's own server and only go into the installer.
+osr=$(podman run --rm --entrypoint cat "$image" /usr/lib/os-release)
+osr_get() { sed -n "s/^$1=//p" <<<"$osr" | tr -d '"'; }
+os_id=$(osr_get ID) os_ver=$(osr_get VERSION_ID) os_like=$(osr_get ID_LIKE)
+repo_args=()
+if [[ $os_id != fedora && " $os_like " == *" fedora "* ]]; then
+	[[ $os_ver =~ ^[0-9]+$ ]] || die "can't tell the image's Fedora release (VERSION_ID=$os_ver)"
+	fedora=https://dl.fedoraproject.org/pub/fedora/linux
+	repo_args=(
+		--force-repo "$fedora/releases/$os_ver/Everything/x86_64/os/"
+		--force-repo "$fedora/updates/$os_ver/Everything/x86_64/"
+	)
+	echo "$os_id is based on Fedora $os_ver; the installer uses Fedora $os_ver's packages."
+fi
+
 # The installer: Anaconda with the screens Bazzite's KDE installer has. After
 # installing, point the system at the registry image, so updates come from
 # ghcr.io and not from this ISO.
@@ -103,6 +123,7 @@ podman run --rm --privileged --pull=newer --net=host \
 	-v /var/lib/containers/storage:/var/lib/containers/storage \
 	"$builder" \
 	--type anaconda-iso --use-librepo=True --rootfs btrfs \
+	"${repo_args[@]}" \
 	"$image"
 
 iso=$out/bazzite-k3s-install.iso

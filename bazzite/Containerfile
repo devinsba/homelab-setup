@@ -1,13 +1,10 @@
 # Bazzite with a k3s agent built in, for a gaming PC that also works as a
 # part-time k3s worker. See bazzite/README.md.
 #
-# Build from the repo root:
+# Built by the GitHub workflow and by build-iso.zsh, which pass the build
+# arguments from bazzite/config.env, installer/config.env and the inventory's
+# k3s_version. By hand, from the repo root:
 #   podman build --build-arg K3S_VERSION=v1.36.7+k3s1 -t localhost/bazzite-k3s -f bazzite/Containerfile bazzite
-#
-# BASE_IMAGE must be the Bazzite image the PC runs now (rpm-ostree status shows
-# it), for example ghcr.io/ublue-os/bazzite-nvidia-open:stable for an NVIDIA
-# card or ghcr.io/ublue-os/bazzite-gnome:stable for GNOME. Rebasing onto a
-# different variant swaps the desktop or the graphics drivers.
 ARG BASE_IMAGE=ghcr.io/ublue-os/bazzite:stable
 
 # Build files, kept out of the final image.
@@ -21,11 +18,17 @@ FROM ${BASE_IMAGE}
 # inventory/homelab/group_vars/all/main.yml, so the PC runs what the cluster runs.
 ARG K3S_VERSION
 
+# The SSH user, and the GitHub account whose public keys it accepts
+# (installer/config.env, as for the Debian nodes).
+ARG ADMIN_USER=brian
+ARG GITHUB_KEYS_USER=devinsba
+
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/cache \
     --mount=type=cache,dst=/var/log \
     --mount=type=tmpfs,dst=/tmp \
-    K3S_VERSION="${K3S_VERSION}" /ctx/build.sh
+    K3S_VERSION="${K3S_VERSION}" ADMIN_USER="${ADMIN_USER}" GITHUB_KEYS_USER="${GITHUB_KEYS_USER}" \
+    /ctx/build.sh
 
 LABEL homelab.k3s-version="${K3S_VERSION}"
 
